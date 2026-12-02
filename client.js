@@ -451,6 +451,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       oobeSageNote: '启用后会在宿主进程内加载第三方规则引擎；不启用时使用内置规则。',
       oobeSageIntro: 'Sage 是第三方运行时威胁规则引擎（@gendigital/sage）：按规则集评估工具调用中的凭证读取、数据外发、编码命令、持久化等行为，作为内置规则的补充。可自动下载/更新引擎与规则；敏感度越高越保守。',
       oobeSageStatus: '当前：{state} · {rules} 条规则',
+      oobeThresholdSummary: '阈值 {files} 个 / {size}',
+      oobeQuarantineSummary: '{state} · 保留 {days} 天',
+      oobeApprovalSummary: '对话内审批：{state}',
+      oobePrivacySummary: '参数摘要：{state}',
       oobeReopen: '重新运行安装向导',
       oobeReopenDone: '已重置安装向导，稍候会自动弹出',
       oobeReopenFailed: '重置安装向导失败',
@@ -993,6 +997,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       oobeSageNote: 'Enabling loads a third-party rule engine in the host process; without it the built-in rules are used.',
       oobeSageIntro: 'Sage is a third-party runtime threat engine (@gendigital/sage): it evaluates tool calls for credential reads, data egress, encoded commands and persistence as a complement to the built-in rules. It can download/update the engine and rules automatically; a higher sensitivity is more conservative.',
       oobeSageStatus: 'Current: {state} · {rules} rules',
+      oobeThresholdSummary: 'Threshold {files} files / {size}',
+      oobeQuarantineSummary: '{state} · keep {days} days',
+      oobeApprovalSummary: 'Inline approval: {state}',
+      oobePrivacySummary: 'Argument summaries: {state}',
       oobeReopen: 'Run the setup wizard again',
       oobeReopenDone: 'Wizard reset; it should appear shortly',
       oobeReopenFailed: 'Failed to reset the wizard',
@@ -5157,7 +5165,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const policyRows = {
         thresholds: [
           { path: 'maxFiles', labelKey: 'labelMaxFiles', type: 'number', min: 1, step: 100 },
-          { path: 'maxBytesMiB', labelKey: 'labelMaxBytes', type: 'number', min: 1, step: 10 },
+          { path: 'maxBytesMiB', labelKey: 'labelMaxBytes', type: 'number', min: 1, step: 10, unitKey: 'unitMiB' },
         ],
         quarantine: [
           { path: 'quarantineEnabled', labelKey: 'installOobeQuarantine', type: 'switch' },
@@ -5184,21 +5192,47 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         onChange: setSageValue,
       })
 
-      const group = (key, titleKey, body) => h('div', { key, className: 'dsh-vigil-group' },
-        h('div', { className: 'dsh-vigil-group-header' },
-          h('button', {
-            type: 'button',
-            className: 'dsh-vigil-group-toggle',
-            'aria-expanded': openGroups[key] ? 'true' : 'false',
-            disabled: busy,
-            onClick: () => toggleGroup(key),
-          },
-          h('span', { className: 'dsh-vigil-group-title' }, t(titleKey)),
-          chevron(openGroups[key]))),
-        openGroups[key]
-          ? h('div', { className: 'dsh-vigil-card dsh-vigil-oobe-fields' },
-            h('div', { className: 'dsh-vigil-card-body' }, body))
-          : null)
+      // Settings-page card shell: head (title + summary + chevron + master) and
+      // a card body of FieldRows. Copying the real component keeps the look and
+      // the interaction identical instead of approximating it with OOBE-only CSS.
+      const group = (key, titleKey, summary, master, body) => h('section', {
+        key,
+        className: 'dsh-vigil-card',
+        'data-open': openGroups[key] ? 'true' : undefined,
+      },
+      h('div', { className: 'dsh-vigil-card-head' },
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-card-toggle',
+          'aria-expanded': openGroups[key] ? 'true' : 'false',
+          disabled: busy,
+          onClick: () => toggleGroup(key),
+        },
+        h('span', { className: 'dsh-vigil-card-titles' },
+          h('span', { className: 'dsh-vigil-card-title' }, t(titleKey)),
+          summary ? h('span', { className: 'dsh-vigil-card-summary' }, summary) : null),
+        h('svg', {
+          className: 'dsh-vigil-card-chevron',
+          'data-open': openGroups[key] ? 'true' : undefined,
+          viewBox: '0 0 16 16',
+          width: 12,
+          height: 12,
+          'aria-hidden': true,
+        }, h('path', { d: 'M6.5 4 10.5 8 6.5 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
+        master
+          ? h('span', { className: 'dsh-vigil-card-master', title: master.hintKey ? t(master.hintKey) : undefined },
+            h(Switch, {
+              checked: master.checked === true,
+              label: t(master.labelKey),
+              disabled: busy,
+              onChange: master.onChange,
+            }))
+          : null),
+      openGroups[key]
+        ? h('div', { className: 'dsh-vigil-card-body' }, body)
+        : null)
+
+      const localeSummary = t((LOCALE_FIELD.options.find(option => option.value === locale) ?? LOCALE_FIELD.options[0]).labelKey)
 
       // ---- step 1: presets / folded custom form ----
       const presetCards = [
@@ -5249,11 +5283,31 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         mode === 'preset'
           ? h('div', { className: 'dsh-vigil-oobe-cards' }, presetCards)
           : h('div', { className: 'dsh-vigil-oobe-groups' },
-            group('thresholds', 'oobeGroupThresholds', policyRows.thresholds.map(policyRow)),
-            group('quarantine', 'oobeGroupQuarantine', policyRows.quarantine.map(policyRow)),
-            group('approval', 'oobeGroupApproval', policyRows.approval.map(policyRow)),
-            group('privacy', 'oobeGroupPrivacy', policyRows.privacy.map(policyRow)),
-            group('appearance', 'oobeGroupAppearance', policyRows.appearance.map(policyRow))))
+            group('thresholds', 'oobeGroupThresholds',
+              t('oobeThresholdSummary')
+                .replace('{files}', String(maxFiles))
+                .replace('{size}', formatBytes(maxBytesMiB * MIB)),
+              null,
+              policyRows.thresholds.map(policyRow)),
+            group('quarantine', 'oobeGroupQuarantine',
+              t('oobeQuarantineSummary')
+                .replace('{state}', onOffLabel(quarantineEnabled === true, t))
+                .replace('{days}', String(ttlDays)),
+              {
+                labelKey: 'installOobeQuarantine',
+                checked: quarantineEnabled,
+                onChange: setQuarantineEnabled,
+              },
+              policyRows.quarantine.map(policyRow)),
+            group('approval', 'oobeGroupApproval',
+              t('oobeApprovalSummary').replace('{state}', onOffLabel(inlineApproval === true, t)),
+              null,
+              policyRows.approval.map(policyRow)),
+            group('privacy', 'oobeGroupPrivacy',
+              t('oobePrivacySummary').replace('{state}', onOffLabel(logArguments === true, t)),
+              null,
+              policyRows.privacy.map(policyRow)),
+            group('appearance', 'oobeGroupAppearance', localeSummary, null, policyRows.appearance.map(policyRow))))
 
       // ---- step 2: AI audit timing, route, advanced pricing, estimate ----
       const aiCards = [
@@ -7537,6 +7591,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-oobe-fields { margin: 4px 0 6px; }
 .dsh-vigil-oobe-fields .dsh-vigil-row { padding: 9px 0; }
 .dsh-vigil-oobe-fields .dsh-vigil-row:last-child { border-bottom: none; }
+.dsh-vigil-oobe-modal .dsh-vigil-oobe-groups { display: flex; flex-direction: column; gap: 8px; border-top: none; padding-top: 0; }
+.dsh-vigil-oobe-modal .dsh-vigil-card-head { padding: 10px 12px; }
+.dsh-vigil-oobe-modal .dsh-vigil-card-body { padding: 0 12px 8px; }
+.dsh-vigil-oobe-modal .dsh-vigil-card-body .dsh-vigil-row { padding: 9px 0; }
 /* Mascot from the three inlined illustrations: soft corner decoration. */
 .dsh-vigil-install-modal { position: relative; overflow: hidden; }
 .dsh-vigil-install-mascot { position: absolute; right: -12px; bottom: -16px; width: 176px; height: 176px; object-fit: contain; opacity: 0.12; pointer-events: none; user-select: none; z-index: 0; }
