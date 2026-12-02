@@ -545,6 +545,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditFindingButton: 'AI 分析此条',
       aiAuditAll: '全部 AI 审计',
       aiAuditAllRunning: 'AI 审计中 {done}/{total}',
+      aiAuditScanFirst: '先扫描静态审计…',
+      aiAuditAllProgress: '静态扫描 {static}/{staticTotal}',
+      aiAuditAllAiProgress: 'AI 审计 {ai}/{aiTotal}',
       aiAuditAllDone: 'AI 审计完成：{ok} 成功 / {failed} 失败',
       aiAuditNoDir: '该插件没有可审计目录',
       aiAuditExplainExpand: '展开 AI 说明',
@@ -1088,6 +1091,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditFindingButton: 'Analyze this',
       aiAuditAll: 'Audit all with AI',
       aiAuditAllRunning: 'AI auditing {done}/{total}',
+      aiAuditScanFirst: 'Running the static scan first…',
+      aiAuditAllProgress: 'Static scan {static}/{staticTotal}',
+      aiAuditAllAiProgress: 'AI audit {ai}/{aiTotal}',
       aiAuditAllDone: 'AI audit done: {ok} succeeded / {failed} failed',
       aiAuditNoDir: 'This plugin has no audit directory',
       aiAuditExplainExpand: 'Show AI explanation',
@@ -5733,13 +5739,45 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         setAiBusy(false)
       }
 
+      /** A row without a static audit record must be scanned before the AI run. */
+      const needsStaticScan = audit => audit?.unscanned === true || audit?.at == null
+
+      /** Run one manual static scan and return its fresh audit record (or null). */
+      const scanOneStatic = async audit => {
+        const name = typeof audit?.name === 'string' ? audit.name : ''
+        if (name === '') return null
+        const response = await fetch('/api/dsh-vigil/install-scan', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ target: name }),
+        })
+        const payload = await response.json().catch(() => null)
+        if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+        const list = Array.isArray(payload.audits) ? payload.audits : []
+        return list.find(item => item?.name === name) ?? null
+      }
+
       /** Run one AI audit: a single finding, or the whole plugin (finding = null). */
       const runAiAudit = (audit, finding) => {
         if (!beginAi()) return
         setAiMessage(t('aiAuditRunning'))
         void (async () => {
           try {
-            const result = await postAiAudit(audit, finding)
+            let target = audit
+            // A whole-plugin audit on an unscanned plugin first gets a static
+            // record so the model receives the static summary and coverage.
+            if (!finding && needsStaticScan(target)) {
+              setAiMessage(t('aiAuditScanFirst'))
+              try {
+                const scanned = await scanOneStatic(target)
+                if (scanned) target = scanned
+                await refreshFeed()
+              } catch {
+                // keep going: the paid run can still work without the static context
+              }
+            }
+            const result = await postAiAudit(target, finding)
             setAiMessage(formatAiDone(result))
             try {
               await refreshFeed()
@@ -5762,23 +5800,55 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           return
         }
         if (!beginAi()) return
-        setAiMessage(t('aiAuditAllRunning').replace('{done}', '0').replace('{total}', String(targets.length)))
+        // Plugins without a static record (fresh baseline) are scanned first so
+        // the paid run always has the static summary/coverage to reason about.
+        const needStatic = targets.filter(needsStaticScan)
+        const total = targets.length
+        const progress = (staticDone, aiDone) => {
+          const staticPart = needStatic.length > 0
+            ? t('aiAuditAllProgress')
+              .replace('{static}', String(staticDone))
+              .replace('{staticTotal}', String(needStatic.length))
+            : ''
+          const aiPart = t('aiAuditAllAiProgress')
+            .replace('{ai}', String(aiDone))
+            .replace('{aiTotal}', String(total))
+          return staticPart === '' ? aiPart : `${staticPart} · ${aiPart}`
+        }
+        setAiMessage(progress(0, 0))
         void (async () => {
           let ok = 0
           let failed = 0
           let firstError = ''
+          /** @type {Map<string, any>} */
+          const scanned = new Map()
           try {
-            for (let index = 0; index < targets.length; index += 1) {
+            for (let index = 0; index < needStatic.length; index += 1) {
               try {
-                await postAiAudit(targets[index], null)
+                const fresh = await scanOneStatic(needStatic[index])
+                if (fresh) scanned.set(fresh.name, fresh)
+              } catch (error) {
+                if (firstError === '') firstError = error instanceof Error ? error.message : String(error)
+              }
+              setAiMessage(progress(index + 1, 0))
+            }
+            if (needStatic.length > 0) {
+              try {
+                await refreshFeed()
+              } catch {
+                // the scans happened; the AI phase can proceed without the feed
+              }
+            }
+            for (let index = 0; index < targets.length; index += 1) {
+              const target = scanned.get(targets[index].name) ?? targets[index]
+              try {
+                await postAiAudit(target, null)
                 ok += 1
               } catch (error) {
                 failed += 1
                 if (firstError === '') firstError = error instanceof Error ? error.message : String(error)
               }
-              setAiMessage(t('aiAuditAllRunning')
-                .replace('{done}', String(index + 1))
-                .replace('{total}', String(targets.length)))
+              setAiMessage(progress(needStatic.length, index + 1))
             }
             try {
               await refreshFeed()
