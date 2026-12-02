@@ -704,7 +704,9 @@ export async function apply(ctx, config) {
   }
 
   // Initial generation. It must exist before the wrappers below can run.
-  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd })
+  // Keep every dependency the refresh path passes: a missing dep here leaves
+  // optional features (AI audit) dead until the next config-driven rebuild.
+  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm') })
 
   const hookWrapper = async (exec, next) => {
     ensureFresh()

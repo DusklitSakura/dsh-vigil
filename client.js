@@ -459,7 +459,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditSaved: '已保存，下次安装按该设置执行',
       aiAuditSkipped: '已跳过 AI 审计',
       aiAuditSaveFailed: '保存设置失败',
-      aiAuditRunNow: '立即检查最新插件',
+      aiAuditRunNow: '对选中插件运行 AI 审计',
+      aiAuditManualHint: '这是 AI 语义审计（会调用模型并产生费用），不是检查插件更新；插件更新请用插件页面的「重新扫描」。',
       aiAuditRunning: 'AI 审计中…',
       aiAuditRunDone: '{risk} · {count} 条发现{cost}',
       aiAuditRunFailed: 'AI 审计失败',
@@ -938,7 +939,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditSaved: 'Saved; future installs follow this setting',
       aiAuditSkipped: 'AI audit skipped',
       aiAuditSaveFailed: 'Failed to save settings',
-      aiAuditRunNow: 'Check latest plugin now',
+      aiAuditRunNow: 'Run AI audit for the selected plugin',
+      aiAuditManualHint: 'This is a paid AI semantic audit, not an update check; use “Rescan” on the plugin page for updates.',
       aiAuditRunning: 'AI auditing…',
       aiAuditRunDone: '{risk} · {count} findings{cost}',
       aiAuditRunFailed: 'AI audit failed',
@@ -3909,6 +3911,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             : h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoTarget')),
           message ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, message) : null),
         h('p', { key: 'ai-audit-hint', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('aiAuditModelHint')),
+        h('p', { key: 'ai-audit-manual-hint', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('aiAuditManualHint')),
       ]
     }
 

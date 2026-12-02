@@ -313,7 +313,9 @@ export function createAiAudit(options) {
   /** Resolve the configured route, falling back to the Host's first model. */
   async function resolveRoute() {
     const llm = getLlm()
-    if (!llm || typeof llm.prepareCall !== 'function') throw new Error('模型服务不可用：当前 DSH 没有加载 llm 服务')
+    if (!llm || (typeof llm.prepareCall !== 'function' && typeof llm.stream !== 'function')) {
+      throw new Error('插件没有拿到 llm 服务：当前 DSH 未加载模型服务')
+    }
     let provider = String(aiConfig()?.provider ?? '')
     let model = String(aiConfig()?.model ?? '')
     let effort = String(aiConfig()?.effort ?? '')
@@ -356,24 +358,12 @@ export function createAiAudit(options) {
     }
   }
 
-  async function streamOnce(llm, route, prompts, signal) {
-    const call = await llm.prepareCall({
-      provider: route.provider,
-      model: route.model,
-      ...(route.effort === '' ? {} : { reasoningEffort: route.effort }),
-    }, signal)
+  /** Consume one provider stream into text + usage. */
+  async function collectStream(stream) {
     let text = ''
     let usage = null
     let terminal = null
-    const options = {
-      ...call.config,
-      sessionId: 'dsh-vigil-ai-audit',
-      tools: [],
-      messages: [{ role: 'user', content: prompts.user }],
-      system: prompts.system,
-      signal,
-    }
-    for await (const chunk of call.stream(options)) {
+    for await (const chunk of stream) {
       if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
       else if (chunk?.type === 'block-end' && chunk.block?.type === 'text' && typeof chunk.block.text === 'string' && text === '') text = chunk.block.text
       else if (chunk?.type === 'usage') usage = chunk.usage ?? usage
@@ -387,6 +377,39 @@ export function createAiAudit(options) {
     }
     if (terminal?.kind !== 'stop') throw new Error('模型调用没有正常结束')
     return { text, usage }
+  }
+
+  /**
+   * One model call. Prefers the service's `prepareCall` seam (used by DSH's own
+   * session-title plugin); falls back to the direct `stream` entry point.
+   */
+  async function streamOnce(llm, route, prompts, signal) {
+    const messages = [{ role: 'user', content: [{ type: 'text', text: prompts.user }] }]
+    if (typeof llm.prepareCall === 'function') {
+      const configure = route.effort === ''
+        ? undefined
+        : controls => ({ ...controls, reasoningEffort: route.effort })
+      const call = await llm.prepareCall({ provider: route.provider, model: route.model }, signal, configure)
+      const options = {
+        ...call.config,
+        sessionId: 'dsh-vigil-ai-audit',
+        messages,
+        system: prompts.system,
+        signal,
+      }
+      return collectStream(call.stream(options))
+    }
+    if (typeof llm.stream === 'function') {
+      return collectStream(llm.stream({
+        provider: route.provider,
+        model: route.model,
+        messages,
+        system: prompts.system,
+        signal,
+        ...(route.effort === '' ? {} : { reasoningEffort: route.effort }),
+      }))
+    }
+    throw new Error('llm 服务没有可用的 prepareCall/stream 方法')
   }
 
   function resultPath(plugin) {
