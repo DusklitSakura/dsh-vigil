@@ -455,9 +455,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       oobeQuarantineSummary: '{state} · 保留 {days} 天',
       oobeApprovalSummary: '对话内审批：{state}',
       oobePrivacySummary: '参数摘要：{state}',
-      oobeReopen: '重新运行安装向导',
-      oobeReopenDone: '已重置安装向导，稍候会自动弹出',
-      oobeReopenFailed: '重置安装向导失败',
       installOobeNote: '这些会写入守夜人设置，之后可在 设置 → 守夜人 修改。',
       installOobeQuarantine: '启用隔离区',
       installOobeInlineApproval: '对话内直接审批',
@@ -1001,9 +998,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       oobeQuarantineSummary: '{state} · keep {days} days',
       oobeApprovalSummary: 'Inline approval: {state}',
       oobePrivacySummary: 'Argument summaries: {state}',
-      oobeReopen: 'Run the setup wizard again',
-      oobeReopenDone: 'Wizard reset; it should appear shortly',
-      oobeReopenFailed: 'Failed to reset the wizard',
       installOobeNote: 'These values are written to the Vigil settings; change them later in Settings → Vigil.',
       installOobeQuarantine: 'Enable quarantine',
       installOobeInlineApproval: 'Inline approval in chat',
@@ -5657,7 +5651,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
      * settings page: installed bundles, their latest scan, manual re-scans.
      */
     function InstallAuditSection(props) {
-      const { feed, t, scanBusy, scanMessage, onScan, onOobe, bare } = props
+      const { feed, t, scanBusy, scanMessage, onScan, bare } = props
       const installed = Array.isArray(feed?.installScan?.installed) ? feed.installScan.installed : []
       const audits = Array.isArray(feed?.installAudits) ? feed.installAudits : []
       const latest = new Map()
@@ -5814,15 +5808,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 className: 'dsh-vigil-button',
                 disabled: scanBusy || aiBusy,
                 onClick: runAllAiAudits,
-              }, aiBusy ? t('aiAuditRunning') : t('aiAuditAll')),
-              onOobe
-                ? h('button', {
-                  type: 'button',
-                  className: 'dsh-vigil-button',
-                  disabled: scanBusy || aiBusy,
-                  onClick: onOobe,
-                }, t('oobeReopen'))
-                : null),
+              }, aiBusy ? t('aiAuditRunning') : t('aiAuditAll'))),
             h('span', { className: 'dsh-vigil-install-manage-status', role: aiBusy ? 'status' : undefined }, statusText),
           ),
           h('p', { className: 'dsh-vigil-meta dsh-vigil-install-spend' }, spendText),
@@ -5875,20 +5861,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         })()
       }
 
-      // Re-open the first-run wizard: clear the completion marker so the root
-      // overlay shows the OOBE again on the next feed update.
-      const reopenOobe = () => {
-        void (async () => {
-          try {
-            await savePartialConfig(pluginCtx, { 'oobe.completedAt': '' })
-            await refreshFeed()
-            setScanMessage(t('oobeReopenDone'))
-          } catch (error) {
-            setScanMessage(`${t('oobeReopenFailed')}：${error instanceof Error ? error.message : String(error)}`)
-          }
-        })()
-      }
-
       return h('div', { className: 'dsh-vigil-section' },
         h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }),
         bare ? null : h('h2', { className: 'dsh-vigil-heading' }, t('installSettingsTitle')),
@@ -5899,7 +5871,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           scanBusy,
           scanMessage,
           onScan: runScan,
-          onOobe: reopenOobe,
           bare: true,
         }),
       )
