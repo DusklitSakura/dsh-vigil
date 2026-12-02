@@ -390,7 +390,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       gradeSafe: '安全',
       installSettingsTitle: '插件安装审计',
       pluginAuditButton: '插件审计',
-      installSettingsHint: '安装/更新插件时自动静态扫描；这里也可以不依赖会话手动重新扫描。只统计 profile 依赖中的第三方 bundle（内置 @deepseek-ai/* 与未在此列表中的插件不在扫描范围）。',
+      installSettingsHint: '安装/更新插件时自动静态扫描；这里也可以不依赖会话手动重新扫描。只统计 profile 依赖中的第三方 bundle（内置 @deepseek-ai/* 与未在此列表中的插件不在扫描范围）。AI 审计会调用模型并产生费用，手动入口在这里：可对单条发现、单个插件或全部插件执行。',
       activityAuditing: '守夜人已开始扫描插件权限与风险…',
       aboutTitle: '关于',
       aboutVersion: '版本',
@@ -460,7 +460,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditSkipped: '已跳过 AI 审计',
       aiAuditSaveFailed: '保存设置失败',
       aiAuditRunNow: '对选中插件运行 AI 审计',
-      aiAuditManualHint: '这是 AI 语义审计（会调用模型并产生费用），不是检查插件更新；插件更新请用插件页面的「重新扫描」。',
+      aiAuditManualHint: '手动 AI 审计在 插件 → 插件安装审计 页面，可对单条发现、单个插件或全部插件执行。',
       aiAuditRunning: 'AI 审计中…',
       aiAuditRunDone: '{risk} · {count} 条发现{cost}',
       aiAuditRunFailed: 'AI 审计失败',
@@ -497,6 +497,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRowLabel: 'AI',
       aiAuditRowLine: '{risk} · {count} 条发现{cost}',
       aiAuditRowFindings: '{count} 条发现{cost}',
+      aiAuditRowButton: 'AI 审计',
+      aiAuditFindingButton: 'AI 分析此条',
+      aiAuditAll: '全部 AI 审计',
+      aiAuditAllRunning: 'AI 审计中 {done}/{total}',
+      aiAuditAllDone: 'AI 审计完成：{ok} 成功 / {failed} 失败',
+      aiAuditNoDir: '该插件没有可审计目录',
       installLater: '稍后处理',
       installNoFindings: '无命中',
       installFindingsCount: '命中详情',
@@ -870,7 +876,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       gradeSafe: 'Safe',
       installSettingsTitle: 'Plugin install audits',
       pluginAuditButton: 'Plugin audits',
-      installSettingsHint: 'Installs and updates are scanned automatically; re-scan manually here — no chat session required. Only third-party bundles in the profile dependencies are tracked (built-in @deepseek-ai/* packages are not).',
+      installSettingsHint: 'Installs and updates are scanned automatically; re-scan manually here — no chat session required. Only third-party bundles in the profile dependencies are tracked (built-in @deepseek-ai/* packages are not). AI audits call a model and may cost money; the manual entry point lives here — run one finding, one plugin, or all plugins.',
       activityAuditing: 'Vigil started scanning the plugin’s permissions and risks…',
       aboutTitle: 'About',
       aboutVersion: 'Version',
@@ -940,7 +946,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditSkipped: 'AI audit skipped',
       aiAuditSaveFailed: 'Failed to save settings',
       aiAuditRunNow: 'Run AI audit for the selected plugin',
-      aiAuditManualHint: 'This is a paid AI semantic audit, not an update check; use “Rescan” on the plugin page for updates.',
+      aiAuditManualHint: 'Manual AI audits live under Plugins → Plugin install audits; run them for one finding, one plugin, or all plugins there.',
       aiAuditRunning: 'AI auditing…',
       aiAuditRunDone: '{risk} · {count} findings{cost}',
       aiAuditRunFailed: 'AI audit failed',
@@ -977,6 +983,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRowLabel: 'AI',
       aiAuditRowLine: '{risk} · {count} findings{cost}',
       aiAuditRowFindings: '{count} findings{cost}',
+      aiAuditRowButton: 'AI audit',
+      aiAuditFindingButton: 'Analyze this',
+      aiAuditAll: 'Audit all with AI',
+      aiAuditAllRunning: 'AI auditing {done}/{total}',
+      aiAuditAllDone: 'AI audit done: {ok} succeeded / {failed} failed',
+      aiAuditNoDir: 'This plugin has no audit directory',
       installLater: 'Later',
       installNoFindings: 'No findings',
       installFindingsCount: 'Findings',
@@ -3543,6 +3555,32 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     }
 
     /**
+     * Focused static summary for a single finding: the model should review that
+     * one reported issue instead of re-reading the whole plugin blindly.
+     * @param {any} finding one entry of `audit.top`
+     * @param {(key: string) => string} t
+     * @returns {string}
+     */
+    function focusedFindingSummary(finding, t) {
+      const zh = currentReasonLocale() === 'zh'
+      const label = (zhText, enText) => (zh ? zhText : enText)
+      const lines = [
+        `${label('聚焦静态发现', 'Focused static finding')}：${finding?.title ?? finding?.ruleId ?? ''}`,
+        `${label('严重度', 'Severity')}：${severityLabel(finding?.severity, t)}`,
+      ]
+      if (finding?.ruleId) lines.push(`${label('规则', 'Rule')}：${finding.ruleId}`)
+      if (finding?.file) lines.push(`${label('文件', 'File')}：${finding.file}${finding.line ? `:${finding.line}` : ''}`)
+      if (finding?.evidence) lines.push(`${label('证据', 'Evidence')}：${finding.evidence}`)
+      if (finding?.means) lines.push(`${label('含义', 'Why it matters')}：${finding.means}`)
+      if (finding?.mitigation) lines.push(`${label('缓解', 'Mitigation')}：${finding.mitigation}`)
+      lines.push(label(
+        '请只复核以上这一条静态发现：判断它是否为真实风险，说明理由并给出修复建议。',
+        'Review only this static finding: say whether the risk is real, why, and how to fix it.',
+      ))
+      return lines.join('\n').slice(0, 1800)
+    }
+
+    /**
      * Findings of one install audit, grouped by rule so five identical
      * "spawn in file X/Y/Z" hits read as one entry with several locations.
      */
@@ -3553,7 +3591,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     const INSTALL_PAGE_SIZE = 5
 
     function InstallAuditDetails(props) {
-      const { audit, t } = props
+      const { audit, t, onAiAudit } = props
+      const canAiAudit = typeof onAiAudit === 'function'
       const findings = Array.isArray(audit?.top) ? audit.top : []
       const [tab, setTab] = React.useState('blocker')
       const [page, setPage] = React.useState(1)
@@ -3626,6 +3665,13 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           h('span', { className: 'dsh-vigil-install-detail-title' }, finding.title ?? finding.ruleId ?? ''),
           finding.file
             ? h('span', { className: 'dsh-vigil-install-detail-loc' }, `${finding.file}${finding.line ? `:${finding.line}` : ''}`)
+            : null,
+          canAiAudit && (finding.title || finding.ruleId)
+            ? h('button', {
+              type: 'button',
+              className: 'dsh-vigil-link dsh-vigil-install-detail-ai',
+              onClick: () => onAiAudit(finding),
+            }, t('aiAuditFindingButton'))
             : null),
         finding.evidence ? h('code', { className: 'dsh-vigil-install-evidence' }, finding.evidence) : null,
         finding.means ? h('div', { className: 'dsh-vigil-install-means' }, finding.means) : null,
@@ -3664,7 +3710,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
      * footer actions. Detail expansion keeps its own state and props.
      */
     function InstallAuditRow(props) {
-      const { audit, t, onRescan, busy } = props
+      const { audit, t, onRescan, busy, onAiAudit } = props
+      const aiDir = typeof audit?.dir === 'string' ? audit.dir : ''
+      const canAiAudit = typeof onAiAudit === 'function'
       const [open, setOpen] = React.useState(false)
       // Only the two most telling titles preview in the collapsed card; the
       // full, paged list stays inside InstallAuditDetails.
@@ -3783,9 +3831,18 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               disabled: busy,
               onClick: () => onRescan(audit),
             }, t('installRescan'))
+            : null,
+          canAiAudit
+            ? h('button', {
+              type: 'button',
+              className: 'dsh-vigil-button',
+              disabled: busy || aiDir === '',
+              title: aiDir === '' ? t('aiAuditNoDir') : undefined,
+              onClick: () => onAiAudit(null),
+            }, t('aiAuditRowButton'))
             : null)),
       open
-        ? h('div', { className: 'dsh-vigil-audit-card-expanded' }, h(InstallAuditDetails, { audit, t }))
+        ? h('div', { className: 'dsh-vigil-audit-card-expanded' }, h(InstallAuditDetails, { audit, t, onAiAudit }))
         : null,
       )
     }
@@ -3832,87 +3889,25 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       return catalog
     }
 
-    /** Manual AI-audit run button on the settings card. */
+    /**
+     * AI-audit status note on the settings card. The manual run controls moved
+     * to the plugin-audit page (one finding / one plugin / all plugins), so this
+     * card only keeps the last result and the explanatory notes.
+     */
     function AiAuditCardActions(props) {
       const { t, feedState } = props
-      const data = feedState?.data ?? {}
-      const state = data.aiAudit ?? {}
-      const audits = Array.isArray(data.installAudits) ? data.installAudits : []
-      const installed = Array.isArray(data.installScan?.installed) ? data.installScan.installed : []
-      // Manual run targets: scanned installs first, then every installed package
-      // with a resolved directory (so it works before any scan has happened).
-      const candidates = []
-      const seenDirs = new Set()
-      const pushCandidate = item => {
-        const dir = typeof item?.dir === 'string' ? item.dir : ''
-        if (dir === '' || seenDirs.has(dir)) return
-        seenDirs.add(dir)
-        candidates.push({
-          name: item.name,
-          version: item.version,
-          dir,
-          staticSummary: typeof item.text === 'string' ? item.text : null,
-        })
-      }
-      for (const audit of audits) pushCandidate(audit)
-      for (const row of installed) pushCandidate(row)
-      const [targetDir, setTargetDir] = React.useState('')
-      const target = candidates.find(item => item.dir === targetDir) ?? candidates[0] ?? null
-      const [busy, setBusy] = React.useState(false)
-      const [message, setMessage] = React.useState(null)
-      const run = () => {
-        if (busy || !target) return
-        setBusy(true)
-        setMessage(null)
-        void (async () => {
-          try {
-            const response = await fetch(AI_AUDIT_PATH, {
-              method: 'POST',
-              credentials: 'same-origin',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'run', dir: target.dir, staticSummary: target.staticSummary }),
-            })
-            const payload = await response.json().catch(() => null)
-            if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
-            const result = payload.result ?? {}
-            const cost = result.cost != null ? ` · ¥${Number(result.cost).toFixed(4)}` : ''
-            setMessage(t('aiAuditRunDone')
-              .replace('{risk}', aiAuditRiskLabel(result.result?.risk, t))
-              .replace('{count}', String(result.result?.findings?.length ?? 0))
-              .replace('{cost}', cost))
-            await refreshFeed()
-          } catch (error) {
-            setMessage(`${t('aiAuditRunFailed')}：${error instanceof Error ? error.message : String(error)}`)
-          } finally {
-            setBusy(false)
-          }
-        })()
-      }
+      const state = feedState?.data?.aiAudit ?? {}
       return [
-        h('div', { key: 'ai-audit-actions', className: 'dsh-vigil-card-actions' },
-          candidates.length > 1
-            ? h('select', {
-              className: 'dsh-vigil-select',
-              value: target?.dir ?? '',
-              'aria-label': t('aiAuditPickTarget'),
-              onChange: event => setTargetDir(event.target.value),
-            }, ...candidates.map(item => h('option', { key: item.dir, value: item.dir }, `${item.name}@${item.version ?? ''}`)))
-            : null,
-          h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy || !target, onClick: run },
-            busy ? t('aiAuditRunning') : t('aiAuditRunNow')),
-          state.last
-            ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditLastRun')
+        state.last
+          ? h('div', { key: 'ai-audit-actions', className: 'dsh-vigil-card-actions' },
+            h('span', { className: 'dsh-vigil-meta' }, t('aiAuditLastRun')
               .replace('{risk}', aiAuditRiskLabel(state.last.risk, t))
               .replace('{count}', String(state.last.findings ?? 0))
-              .replace('{cost}', state.last.cost != null ? ` · ¥${Number(state.last.cost).toFixed(4)}` : ''))
-            : null,
-          target
-            ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditTarget').replace('{name}', `${target.name}@${target.version ?? ''}`))
-            : h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoTarget')),
-          message ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, message) : null),
-        h('p', { key: 'ai-audit-hint', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('aiAuditModelHint')),
+              .replace('{cost}', state.last.cost != null ? ` · ¥${Number(state.last.cost).toFixed(4)}` : '')))
+          : null,
+        h('p', { key: 'ai-audit-model-hint', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('aiAuditModelHint')),
         h('p', { key: 'ai-audit-manual-hint', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('aiAuditManualHint')),
-      ]
+      ].filter(Boolean)
     }
 
     /** Install-time OOBE: timing choice + model route + cost estimate. */
@@ -4881,21 +4876,135 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const latest = new Map()
       for (const audit of audits) latest.set(audit.name, audit)
       const rows = installed.length > 0
-        ? installed.map(row => latest.get(row.name) ?? { name: row.name, version: row.version, profile: row.profile, unscanned: true, top: [] })
+        ? installed.map(row => latest.get(row.name) ?? { name: row.name, version: row.version, profile: row.profile, dir: row.dir, unscanned: true, top: [] })
         : audits
+      // Manual AI audits live here: one finding, one plugin, or all plugins.
+      const [aiBusy, setAiBusy] = React.useState(false)
+      const [aiMessage, setAiMessage] = React.useState(null)
+      const aiBusyRef = React.useRef(false)
+      const aiDirOf = audit => (typeof audit?.dir === 'string' ? audit.dir : '')
+
+      const formatAiDone = result => {
+        const cost = result?.cost != null ? ` · ¥${Number(result.cost).toFixed(4)}` : ''
+        return t('aiAuditRunDone')
+          .replace('{risk}', aiAuditRiskLabel(result?.result?.risk, t))
+          .replace('{count}', String(result?.result?.findings?.length ?? 0))
+          .replace('{cost}', cost)
+      }
+
+      const postAiAudit = async (audit, finding) => {
+        const dir = aiDirOf(audit)
+        if (dir === '') throw new Error(t('aiAuditNoDir'))
+        const staticSummary = finding
+          ? focusedFindingSummary(finding, t)
+          : (typeof audit?.text === 'string' ? audit.text : null)
+        const response = await fetch(AI_AUDIT_PATH, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'run', dir, staticSummary }),
+        })
+        const payload = await response.json().catch(() => null)
+        if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+        return payload.result ?? {}
+      }
+
+      const beginAi = () => {
+        if (aiBusyRef.current) return false
+        aiBusyRef.current = true
+        setAiBusy(true)
+        return true
+      }
+
+      const endAi = () => {
+        aiBusyRef.current = false
+        setAiBusy(false)
+      }
+
+      /** Run one AI audit: a single finding, or the whole plugin (finding = null). */
+      const runAiAudit = (audit, finding) => {
+        if (!beginAi()) return
+        setAiMessage(t('aiAuditRunning'))
+        void (async () => {
+          try {
+            const result = await postAiAudit(audit, finding)
+            setAiMessage(formatAiDone(result))
+            try {
+              await refreshFeed()
+            } catch {
+              // the run already succeeded; a feed refresh failure is cosmetic
+            }
+          } catch (error) {
+            setAiMessage(`${t('aiAuditRunFailed')}：${error instanceof Error ? error.message : String(error)}`)
+          } finally {
+            endAi()
+          }
+        })()
+      }
+
+      /** Run the AI audit for every plugin that has a resolved directory, serially. */
+      const runAllAiAudits = () => {
+        const targets = rows.filter(row => aiDirOf(row) !== '')
+        if (targets.length === 0) {
+          setAiMessage(t('aiAuditNoDir'))
+          return
+        }
+        if (!beginAi()) return
+        setAiMessage(t('aiAuditAllRunning').replace('{done}', '0').replace('{total}', String(targets.length)))
+        void (async () => {
+          let ok = 0
+          let failed = 0
+          let firstError = ''
+          try {
+            for (let index = 0; index < targets.length; index += 1) {
+              try {
+                await postAiAudit(targets[index], null)
+                ok += 1
+              } catch (error) {
+                failed += 1
+                if (firstError === '') firstError = error instanceof Error ? error.message : String(error)
+              }
+              setAiMessage(t('aiAuditAllRunning')
+                .replace('{done}', String(index + 1))
+                .replace('{total}', String(targets.length)))
+            }
+            try {
+              await refreshFeed()
+            } catch {
+              // the runs happened; a feed refresh failure is cosmetic
+            }
+            const detail = failed > 0 && firstError !== '' ? ` · ${firstError.slice(0, 160)}` : ''
+            setAiMessage(t('aiAuditAllDone')
+              .replace('{ok}', String(ok))
+              .replace('{failed}', String(failed)) + detail)
+          } finally {
+            endAi()
+          }
+        })()
+      }
+
+      const statusText = aiMessage
+        ?? scanMessage
+        ?? `${t('installLastCheck')}：${feed?.installScan?.lastCheckAt ? formatWhen(feed.installScan.lastCheckAt) : '—'}`
       return h('section', { className: bare ? 'dsh-vigil-install-bare' : 'dsh-vigil-group' },
         bare ? null : h('h3', { className: 'dsh-vigil-group-title' }, t('installSettingsTitle')),
         bare ? null : h('p', { className: 'dsh-vigil-row-description' }, t('installSettingsHint')),
         h('div', { className: 'dsh-vigil-install-manage' },
           h('div', { className: 'dsh-vigil-install-manage-head' },
-            h('button', {
-              type: 'button',
-              className: 'dsh-vigil-button',
-              disabled: scanBusy,
-              onClick: () => onScan({ all: true }),
-            }, scanBusy ? t('installScanning') : t('installRescanAll')),
-            h('span', { className: 'dsh-vigil-install-manage-status' },
-              scanMessage ?? `${t('installLastCheck')}：${feed?.installScan?.lastCheckAt ? formatWhen(feed.installScan.lastCheckAt) : '—'}`),
+            h('div', { className: 'dsh-vigil-install-manage-buttons' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-vigil-button',
+                disabled: scanBusy,
+                onClick: () => onScan({ all: true }),
+              }, scanBusy ? t('installScanning') : t('installRescanAll')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-vigil-button',
+                disabled: scanBusy || aiBusy,
+                onClick: runAllAiAudits,
+              }, aiBusy ? t('aiAuditRunning') : t('aiAuditAll'))),
+            h('span', { className: 'dsh-vigil-install-manage-status', role: aiBusy ? 'status' : undefined }, statusText),
           ),
           rows.length === 0
             ? h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('dockSummaryEmpty'))
@@ -4903,8 +5012,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               key: `${row.profile ?? ''}-${row.name}`,
               audit: row,
               t,
-              busy: scanBusy,
+              busy: scanBusy || aiBusy,
               onRescan: audit => onScan({ target: audit.name }),
+              onAiAudit: finding => runAiAudit(row, finding),
             }))),
         ),
       )
@@ -6398,6 +6508,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-audit-ai-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
 .dsh-vigil-audit-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 16px 11px 18px; }
 .dsh-vigil-audit-card-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.dsh-vigil-audit-card-foot .dsh-vigil-button { height: 26px; padding: 0 10px; font-size: 12px; }
 .dsh-vigil-audit-action { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 0.5px solid transparent; border-radius: var(--dsw-radius-sm, 6px); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 24px; cursor: pointer; transition: background 120ms var(--ds-ease-in-out, ease), color 120ms var(--ds-ease-in-out, ease), border-color 120ms var(--ds-ease-in-out, ease); }
 .dsh-vigil-audit-action:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); }
 .dsh-vigil-audit-action:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 1px; }
@@ -6425,12 +6536,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-install-bare { display: flex; flex-direction: column; }
 .dsh-vigil-install-manage { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 4px; }
 .dsh-vigil-install-manage-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.dsh-vigil-install-manage-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dsh-vigil-install-detail-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; }
 .dsh-vigil-install-detail-item { display: flex; flex-direction: column; gap: 3px; padding: 8px 0; font-size: 12px; line-height: 18px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
 .dsh-vigil-install-detail-item:last-child { border-bottom: none; padding-bottom: 2px; }
 .dsh-vigil-install-detail-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .dsh-vigil-install-detail-title { color: var(--dsw-alias-label-primary); font-weight: 500; }
 .dsh-vigil-install-detail-loc { color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 11px; }
+.dsh-vigil-install-detail-ai { flex: none; margin-left: auto; }
 .dsh-vigil-install-evidence { font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-2)); padding: 2px 6px; border-radius: var(--dsw-radius-sm, 6px); white-space: pre-wrap; word-break: break-all; max-height: 44px; overflow: hidden; }
 .dsh-vigil-install-means { color: var(--dsw-alias-label-secondary); }
 .dsh-vigil-dialog-root { pointer-events: auto; position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: max(24px, var(--dsh-frame-overlay-top, 24px)) 24px; }
