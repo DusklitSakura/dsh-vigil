@@ -102,14 +102,6 @@ export function buildAuditFeed(runtime, deps, options = {}) {
     else if (decision.decision === 'deny') counts.deny += 1
   }
   const sage = runtime?.sage?.status ?? {}
-  /** One snapshot reused by the feed field and by the install-audit merge. */
-  const aiSummary = (() => {
-    try {
-      return typeof runtime?.aiAudit?.summary === 'function' ? runtime.aiAudit.summary() : null
-    } catch {
-      return null
-    }
-  })()
   const feed = {
     schema: 1,
     generatedAt: nowIso(),
@@ -119,8 +111,6 @@ export function buildAuditFeed(runtime, deps, options = {}) {
     /** Host locale hint for reasons that are still generated in Chinese. */
     locale: typeof runtime?.config?.locale === 'string' ? runtime.config.locale : 'auto',
     killSwitch: deps?.isDisabled?.() === true,
-    /** Whether the install OOBE was completed/skipped; the modal hides it then. */
-    oobeDone: String(runtime?.config?.oobe?.completedAt ?? '') !== '',
     killSwitchPath: typeof runtime?.config?.killSwitch?.path === 'string' ? runtime.config.killSwitch.path : '',
     killSwitchEnvVar: typeof runtime?.config?.killSwitch?.envVar === 'string' && runtime.config.killSwitch.envVar !== ''
       ? runtime.config.killSwitch.envVar
@@ -167,18 +157,11 @@ export function buildAuditFeed(runtime, deps, options = {}) {
       rules: Number(sage.rules) || 0,
       describe: typeof runtime?.sage?.describe === 'function' ? runtime.sage.describe() : '',
     },
-    aiAudit: aiSummary,
     quarantine: quarantineView(runtime?.quarantine),
     installAudits: (() => {
       try {
         const list = options.installWatcher?.list?.()
-        const entries = Array.isArray(list) ? list : []
-        const recent = Array.isArray(aiSummary?.recent) ? aiSummary.recent : []
-        return entries.map(entry => {
-          const ai = recent.find(item => item?.plugin?.name === entry?.name
-            && String(item?.plugin?.version ?? '') === String(entry?.version ?? ''))
-          return ai ? { ...entry, ai } : entry
-        })
+        return Array.isArray(list) ? list : []
       } catch {
         return []
       }

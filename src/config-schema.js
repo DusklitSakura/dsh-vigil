@@ -158,26 +158,6 @@ function buildSchema(schema) {
     }),
   })
 
-  /** Opt-in AI dynamic audit; one paid model call per scanned plugin. */
-  const aiAudit = () => schema.object({
-    enabled: flag(false).volatile().description('启用 AI 动态审计（调用已接入模型，会产生费用）'),
-    when: text('offpeak').volatile().description('offpeak 仅低价时段自动检查；always 每次安装都检查'),
-    provider: text('').volatile(),
-    model: text('').volatile(),
-    effort: text('').volatile(),
-    prices: schema.object({
-      input: count(0).volatile().description('输入价格（每 100 万 token，0 = 不显示金额）'),
-      output: count(0).volatile().description('输出价格（每 100 万 token）'),
-    }),
-    offpeak: schema.object({
-      start: text('00:30').volatile().description('低价时段开始（本地时间 HH:MM）'),
-      end: text('08:30').volatile().description('低价时段结束（本地时间 HH:MM）'),
-    }),
-    maxFiles: count(80).volatile().description('单次扫描最多读取的文件数'),
-    maxBytes: count(262144).volatile().description('单次扫描最多读取的字节数'),
-    configuredAt: text('').volatile().description('安装 OOBE 保存时间；空表示用户还没做过选择'),
-  })
-
   return schema.object({
     mode: text('enforce').volatile().description('enforce 执行拦截，monitor 只记录'),
     locale: text('auto').volatile().description('卡片语言：auto/en/zh'),
@@ -200,10 +180,6 @@ function buildSchema(schema) {
       enabled: flag(true).volatile(),
     }),
     scan: scan(),
-    oobe: schema.object({
-      completedAt: text('').volatile().description('安装向导完成时间；空表示尚未完成，下次安装时再次显示'),
-    }),
-    aiAudit: aiAudit(),
     rules: schema.object({
       dir: text('').volatile().description('外部规则包目录（YAML）；留空使用 <DSH_HOME>/vigil/rules'),
       source: text('https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.json').volatile().description('规则库更新清单 URL（HTTPS JSON）；设置页可选 GitHub / jsDelivr / 关闭 / 自定义；空字符串表示关闭远程检测'),

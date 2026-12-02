@@ -70,10 +70,9 @@ Client 的所有状态读取与操作都应通过 `connection.fetch` 注册的�
 | `src/install-watch.js` | profile 依赖差分与安装后 / 更新后扫描 | 首次运行只建立基线；扫描失败的依赖保留重试机会。 |
 | `src/approval.js` | `ask` 请求等待队列与审批路由 | 无人应答、超时、调用取消或队列满时不得静默放行。 |
 | `src/audit-log.js` | JSONL 追加写、哈希链、轮转、导出与会话生命周期处理 | 每个日志目录保持进程级单写者；结构变更时维护 sink revision。 |
-| `src/audit-feed.js` | 对话与设置页只读 feed | 返回脱敏摘要、审批状态、安装审计与隔离区快照，不返回原始参数；安装审计会按 `name@version` 合并对应 AI 审计结果。 |
+| `src/audit-feed.js` | 对话与设置页只读 feed | 返回脱敏摘要、审批状态、安装审计与隔离区快照，不返回原始参数。 |
 | `src/audit-clear-route.js` | 全局或单会话审计清理路由 | 只能注册在已认证 Fetch 通道。 |
 | `src/quarantine-route.js`、`src/quarantine-view.js` | 隔离区管理路由与快照 | 恢复与永久删除都是显式动作；永久清空必须显式确认。 |
-| `src/ai-audit.js`、`src/ai-audit-route.js` | 可选 AI 动态审计：`ctx.get('llm')` 调用、源码有界收集、预估/计费、结果落盘、`status/catalog/estimate/run` 路由 | 只读文本源码，不执行插件代码；模型或输出不可用时只降级 AI 项，不影响静态审计与安装门禁。 |
 | `src/install-scan-route.js` | 手动插件重扫路由 | 扫描只读，不依赖当前对话会话。 |
 | `src/integrity.js` | 文件哈希基线、金丝雀、心跳与可选签名 | 漂移用于告警，不应宣称能阻止同权限攻击者替换文件。 |
 | `src/sage-provision.js` | Sage 引擎 / 规则定位、下载、升级与回滚 | 安装时禁用脚本；校验通过后才切换运行时。 |

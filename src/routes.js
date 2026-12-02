@@ -21,7 +21,6 @@ import { createQuarantineRoute } from './quarantine-route.js'
 import { createInstallScanRoute } from './install-scan-route.js'
 import { createRulesUpdateRoute } from './rules/update.js'
 import { createAlertWindowRoute } from './alert-route.js'
-import { createAiAuditRoute } from './ai-audit-route.js'
 
 /** Route labels, in registration order. */
 export const ROUTE_LABELS = [
@@ -33,7 +32,6 @@ export const ROUTE_LABELS = [
   '手动插件扫描路由',
   '规则库更新路由',
   '审批提醒路由',
-  'AI 审计路由',
 ]
 
 /**
@@ -128,7 +126,6 @@ export function createRouteRegistry(options = {}) {
         logger: options.logger,
       }), '规则库更新路由'),
       registerRoute(createAlertWindowRoute(), '审批提醒路由'),
-      registerRoute(createAiAuditRoute({ getAiAudit: () => deps.getRuntime()?.aiAudit }), 'AI 审计路由'),
     ]
   }
 

@@ -272,52 +272,8 @@ export async function apply(ctx, config) {
         // auditing is best-effort
       }
     },
-    onAudit: entry => {
-      try {
-        void runAiAuditForInstall(entry)
-      } catch {
-        // AI audit is optional and must never disturb install handling
-      }
-    },
   })
   disposers.push(() => installWatcher.stop())
-  /**
-   * Automatic AI audit after a static install scan, per aiAudit config.
-   * Off-peak installations are queued and retried when the window opens.
-   * @param {any} entry install audit record
-   */
-  async function runAiAuditForInstall(entry) {
-    const service = runtime?.aiAudit
-    if (!service || typeof service.enabled !== 'function' || !service.enabled()) return
-    if (typeof entry?.dir !== 'string' || entry.dir === '') return
-    // Manual re-scans are an explicit user action and must never spend tokens
-    // on their own; only automatic install/update scans may auto-audit.
-    if (entry?.scanReason === 'manual') return
-    const decision = service.shouldAutoRun()
-    if (!decision.run) {
-      service.defer(entry.dir, decision.reason)
-      return
-    }
-    try {
-      await service.run({ dir: entry.dir, reason: 'install', staticSummary: entry.text ?? null })
-    } catch (error) {
-      logger.warn(`[dsh-vigil] 安装后 AI 审计失败：${error instanceof Error ? error.message : String(error)}`)
-    }
-  }
-  const aiAuditTimer = setInterval(() => {
-    try {
-      const service = runtime?.aiAudit
-      if (!service || typeof service.enabled !== 'function' || !service.enabled()) return
-      if (!service.shouldAutoRun().run) return
-      for (const item of service.takeDeferred()) {
-        void service.run({ dir: item.dir, reason: 'deferred' }).catch(() => {})
-      }
-    } catch {
-      // the deferred sweep is best-effort
-    }
-  }, 30 * 60 * 1000)
-  if (typeof aiAuditTimer?.unref === 'function') aiAuditTimer.unref()
-  disposers.push(() => clearInterval(aiAuditTimer))
   // The plugin page installs through the Host service, not through a tool call,
   // so `tools/pre-execute` never saw it: no scan, no question, no audit record.
   // Attach the same audit to that surface; the question reuses the plugin's own
@@ -382,7 +338,7 @@ export async function apply(ctx, config) {
     }
     refreshing = (async () => {
       try {
-        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm') })
+        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd })
         const previous = runtime
         // Canary: a bait file under the state dir whose token is watched in
         // outbound requests. Planted per generation so the token rotates.
@@ -704,9 +660,7 @@ export async function apply(ctx, config) {
   }
 
   // Initial generation. It must exist before the wrappers below can run.
-  // Keep every dependency the refresh path passes: a missing dep here leaves
-  // optional features (AI audit) dead until the next config-driven rebuild.
-  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm') })
+  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd })
 
   const hookWrapper = async (exec, next) => {
     ensureFresh()
@@ -990,29 +944,6 @@ export async function apply(ctx, config) {
     else ctx.on('dispose', cleanup)
   } catch (error) {
     logger.warn(`[dsh-vigil] 无法注册卸载清理：${truncate(String(error), 200)}`)
-  }
-}
-
-/**
- * Read an optional Host service. The llm row may activate after this plugin,
- * so callers re-query it on every use instead of caching the value.
- * @param {any} ctx
- * @param {string} name
- * @returns {any}
- */
-function getService(ctx, name) {
-  try {
-    if (typeof ctx?.get === 'function') {
-      const value = ctx.get(name)
-      if (value !== undefined && value !== null) return value
-    }
-  } catch {
-    // a throwing accessor means the service is not available
-  }
-  try {
-    return ctx?.[name]
-  } catch {
-    return undefined
   }
 }
 
