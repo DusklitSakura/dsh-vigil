@@ -219,6 +219,20 @@ export const DEFAULT_CONFIG = Object.freeze({
   },
   /** Decision for calls that would delete/move the plugin or its state. */
   selfProtection: 'deny',
+  /** AI dynamic audit: one opt-in, paid model call per plugin scan. */
+  aiAudit: {
+    enabled: false,
+    /** 'offpeak' = only inside the cheap window, 'always' = any install. */
+    when: 'offpeak',
+    provider: '',
+    model: '',
+    effort: '',
+    /** Prices per 1M tokens; 0 disables the money estimate. */
+    prices: { input: 0, output: 0 },
+    offpeak: { start: '00:30', end: '08:30' },
+    maxFiles: 80,
+    maxBytes: 262144,
+  },
   /** Conversation-facing notices shown inside the Chat composer area. */
   notify: {
     /** Show a banner when the sentinel blocks or questions a call. */
@@ -314,6 +328,20 @@ export function resolveConfig(raw) {
   if (!isPlainObject(config.auditLog.anchor)) {
     warnings.push('auditLog.anchor 必须是对象；已回退到默认值')
     config.auditLog.anchor = cloneDefault(DEFAULT_CONFIG.auditLog.anchor)
+  }
+  if (!isPlainObject(config.aiAudit)) {
+    warnings.push('aiAudit 必须是对象；已回退到默认值')
+    config.aiAudit = cloneDefault(DEFAULT_CONFIG.aiAudit)
+  }
+  if (config.aiAudit.when !== 'always' && config.aiAudit.when !== 'offpeak') {
+    warnings.push('aiAudit.when 必须是 offpeak 或 always；已回退到默认值')
+    config.aiAudit.when = DEFAULT_CONFIG.aiAudit.when
+  }
+  if (!isPlainObject(config.aiAudit.prices)) {
+    config.aiAudit.prices = cloneDefault(DEFAULT_CONFIG.aiAudit.prices)
+  }
+  if (!isPlainObject(config.aiAudit.offpeak)) {
+    config.aiAudit.offpeak = cloneDefault(DEFAULT_CONFIG.aiAudit.offpeak)
   }
   if (!isPlainObject(config.scan.ast)) {
     warnings.push('scan.ast 必须是对象；已回退到默认值')
@@ -532,6 +560,7 @@ export function derivePaths(config) {
     stateDir,
     quarantineDir: config?.quarantine?.dir ? resolvePath(config.quarantine.dir, dshHome) : join(stateDir, 'quarantine'),
     auditDir: config?.auditLog?.dir ? resolvePath(config.auditLog.dir, dshHome) : join(stateDir, 'log'),
+  aiAuditDir: join(stateDir, 'ai-audit'),
     integrityDir: join(stateDir, 'integrity'),
     baselineFile: join(stateDir, 'integrity', 'baseline.json'),
     canaryFile: join(stateDir, 'integrity', 'canary.txt'),

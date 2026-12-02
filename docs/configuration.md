@@ -87,6 +87,12 @@ https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.js
 | `projectRoot` | `''` | 相对删除目标和项目根保护的工作目录基准；留空时由可信宿主 cwd 自动判断。 |
 | `observeScale` | `true` | 是否累计当前会话删除估算值。 |
 | `deleteGuard.backupApproved` | `true` | 询问后允许的删除先复制到隔离区再执行；备份失败会二次询问（重试 / 不备份继续 / 取消）。 |
+| `aiAudit.enabled` | `false` | 启用 AI 动态审计（调用已接入模型，会产生 token 费用）。 |
+| `aiAudit.when` | `'offpeak'` | 自动检查时机：`offpeak`（仅低价窗口）/ `always`（每次安装都检查）。 |
+| `aiAudit.provider` / `aiAudit.model` / `aiAudit.effort` | `''` | 模型路由；留空使用 Host 默认模型与默认推理强度。 |
+| `aiAudit.prices.input` / `aiAudit.prices.output` | `0` | 每 100 万 token 的价格（元）；0 表示只显示 tokens 不显示金额。 |
+| `aiAudit.offpeak.start` / `aiAudit.offpeak.end` | `'00:30'` / `'08:30'` | 低价时段（本地时间 HH:MM，支持跨午夜）。 |
+| `aiAudit.maxFiles` / `aiAudit.maxBytes` | `80` / `262144` | 单次扫描读取的文件数 / 字节数上限，超出会截断并在结果里声明。 |
 
 ### 3.1 内置保护根分级
 

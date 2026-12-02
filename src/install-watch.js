@@ -44,6 +44,7 @@ const MAX_AUDITS = 12
  */
 export function createInstallWatcher(options = {}) {
   const record = options.record
+  const onAudit = typeof options.onAudit === 'function' ? options.onAudit : null
   const logger = options.logger
   const scan = options.scan ?? scanPluginDirectory
   const dshHome = options.dshHome ?? (process.env.DSH_HOME || join(homedir(), '.dsh'))
@@ -219,6 +220,8 @@ export function createInstallWatcher(options = {}) {
       name: entry.name,
       version: located.version,
       profile: basename(entry.profileDir),
+      /** Absolute package directory; the settings page uses it for AI audit. */
+      dir: located.dir,
       at: new Date().toISOString(),
       scanReason,
       blockers: summary.blockers,
@@ -232,6 +235,11 @@ export function createInstallWatcher(options = {}) {
     }
     audits.push(auditEntry)
     if (audits.length > maxAudits) audits.shift()
+    try {
+      onAudit?.(auditEntry)
+    } catch {
+      // the optional AI audit must never disturb the static scan
+    }
     try {
       record?.({
         kind: 'event',

@@ -20,6 +20,7 @@ import { configFingerprint } from './live-config.js'
 import { createIntegrity } from './integrity.js'
 import { createQuarantine } from './delete/quarantine.js'
 import { createDeletePolicy } from './delete/policy.js'
+import { createAiAudit } from './ai-audit.js'
 import { resolveConfig } from './config.js'
 import { reloadRulePack } from './rules/pack.js'
 import { createInterceptor } from './sentinel/hook.js'
@@ -107,6 +108,16 @@ export async function buildRuntime(plain, deps) {
 
   const policy = createDeletePolicy(config, { quarantine, logger, cwd: baseCwd })
 
+  /** Opt-in AI dynamic audit; inactive while aiAudit.enabled is false. */
+  const aiAudit = createAiAudit({
+    config,
+    paths: config.paths,
+    audit,
+    logger,
+    getLlm: deps.getLlm,
+    locale: config.locale === 'en' ? 'en' : config.locale === 'zh' ? 'zh' : (/^zh/i.test(process.env.LANG ?? '') ? 'zh' : 'en'),
+  })
+
   /** @type {any} */
   let integrity
   try {
@@ -172,6 +183,7 @@ export async function buildRuntime(plain, deps) {
     audit,
     quarantine,
     policy,
+    aiAudit,
     integrity,
     sage,
     interceptor,

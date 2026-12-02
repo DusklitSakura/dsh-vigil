@@ -102,6 +102,14 @@ export function buildAuditFeed(runtime, deps, options = {}) {
     else if (decision.decision === 'deny') counts.deny += 1
   }
   const sage = runtime?.sage?.status ?? {}
+  /** One snapshot reused by the feed field and by the install-audit merge. */
+  const aiSummary = (() => {
+    try {
+      return typeof runtime?.aiAudit?.summary === 'function' ? runtime.aiAudit.summary() : null
+    } catch {
+      return null
+    }
+  })()
   const feed = {
     schema: 1,
     generatedAt: nowIso(),
@@ -157,11 +165,18 @@ export function buildAuditFeed(runtime, deps, options = {}) {
       rules: Number(sage.rules) || 0,
       describe: typeof runtime?.sage?.describe === 'function' ? runtime.sage.describe() : '',
     },
+    aiAudit: aiSummary,
     quarantine: quarantineView(runtime?.quarantine),
     installAudits: (() => {
       try {
         const list = options.installWatcher?.list?.()
-        return Array.isArray(list) ? list : []
+        const entries = Array.isArray(list) ? list : []
+        const recent = Array.isArray(aiSummary?.recent) ? aiSummary.recent : []
+        return entries.map(entry => {
+          const ai = recent.find(item => item?.plugin?.name === entry?.name
+            && String(item?.plugin?.version ?? '') === String(entry?.version ?? ''))
+          return ai ? { ...entry, ai } : entry
+        })
       } catch {
         return []
       }

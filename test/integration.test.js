@@ -497,7 +497,7 @@ test('apply: registers the authenticated audit feed and approval routes', async 
       },
     })
     await apply(ctx, { notify: { enabled: true } })
-    assert.equal(routes.length, 8)
+    assert.equal(routes.length, 9)
     const feed = routes.find(route => route.path === '/api/dsh-vigil/audit')
     const approval = routes.find(route => route.path === '/api/dsh-vigil/approval')
     const quarantine = routes.find(route => route.path === '/api/dsh-vigil/quarantine')
@@ -506,6 +506,7 @@ test('apply: registers the authenticated audit feed and approval routes', async 
     const sageAction = routes.find(route => route.path === '/api/dsh-vigil/sage-action')
     const rulesUpdate = routes.find(route => route.path === '/api/dsh-vigil/rules-update')
     const alertWindow = routes.find(route => route.path === '/api/dsh-vigil/alert-window')
+    const aiAudit = routes.find(route => route.path === '/api/dsh-vigil/ai-audit')
     assert.ok(feed, 'audit feed route must be registered')
     assert.ok(approval, 'approval route must be registered')
     assert.ok(quarantine, 'quarantine route must be registered')
@@ -514,6 +515,7 @@ test('apply: registers the authenticated audit feed and approval routes', async 
     assert.ok(sageAction, 'Sage maintenance route must be registered')
     assert.ok(rulesUpdate, 'rules update route must be registered')
     assert.ok(alertWindow, 'approval alert route must be registered')
+    assert.ok(aiAudit, 'AI audit route must be registered')
     assert.deepEqual(rulesUpdate.methods, ['GET', 'POST'])
     assert.deepEqual(alertWindow.methods, ['POST'])
     assert.deepEqual(feed.methods, ['GET', 'HEAD'])
@@ -522,6 +524,7 @@ test('apply: registers the authenticated audit feed and approval routes', async 
     assert.deepEqual(installScan.methods, ['POST'])
     assert.deepEqual(auditClear.methods, ['POST'])
     assert.deepEqual(sageAction.methods, ['POST'])
+    assert.deepEqual(aiAudit.methods, ['POST'])
 
     const response = await feed.fetch(new Request('http://dsh.invalid/api/dsh-vigil/audit', { method: 'GET' }))
     assert.equal(response.status, 200)

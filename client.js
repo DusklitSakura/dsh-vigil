@@ -49,6 +49,7 @@ const SAGE_ACTION_PATH = '/api/dsh-vigil/sage-action'
 const QUARANTINE_PATH = '/api/dsh-vigil/quarantine'
 const RULES_UPDATE_PATH = '/api/dsh-vigil/rules-update'
 const ALERT_WINDOW_PATH = '/api/dsh-vigil/alert-window'
+const AI_AUDIT_PATH = '/api/dsh-vigil/ai-audit'
 /** Default rule-pack manifest (GitHub raw: fresh on every request). */
 const GITHUB_RULES_MANIFEST = 'https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.json'
 /** Fallback mirror; jsDelivr caches branch refs, so updates can lag behind. */
@@ -419,6 +420,48 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       installDialogTitle: '插件安装审计',
       installDialogSummary: '检测到新的插件安装或更新，以下是静态审计结果。',
       installDialogScanNote: '守夜人已扫描该插件的权限、安装脚本、网络外发与动态执行；扫描只读，不会执行插件代码。',
+      aiAuditSection: 'AI 动态审计',
+      summaryAiAudit: 'AI 审计',
+      labelAiAuditEnabled: '启用 AI 动态审计',
+      hintAiAuditEnabled: '调用你已接入的模型对插件源码做语义风险分析；会消耗 token，可能产生费用。',
+      labelAiAuditWhen: '自动检查时机',
+      aiAuditWhenOffpeak: '低价时段检查',
+      aiAuditWhenAlways: '一直检查',
+      aiAuditWhenNever: '不检查',
+      labelAiAuditPriceInput: '输入价格（元/百万 token）',
+      labelAiAuditPriceOutput: '输出价格（元/百万 token）',
+      labelAiAuditOffpeakStart: '低价时段开始（HH:MM）',
+      labelAiAuditOffpeakEnd: '低价时段结束（HH:MM）',
+      labelAiAuditMaxFiles: '单次最多文件数',
+      labelAiAuditMaxBytes: '单次最多字节数',
+      aiAuditOobeTitle: 'AI 审计（可选）',
+      aiAuditOobeNote: '可以调用已接入的模型对本次插件做语义审计。会消耗 token 并可能产生费用；不确定就先选「不检查」。',
+      aiAuditProvider: '模型提供方',
+      aiAuditModel: '模型',
+      aiAuditEffort: '推理强度',
+      aiAuditEffortDefault: '默认',
+      aiAuditNoModels: '当前没有可用模型，请先在 DSH 设置里配置模型与凭据。',
+      aiAuditEstimate: '预计 {files} 个文件 · 约 {tokens} tokens · {cost}',
+      aiAuditNoPrice: '未配置单价，仅显示 token 估算',
+      aiAuditSaveAndRun: '保存并检查本次',
+      aiAuditSaveOff: '保存（不检查）',
+      aiAuditSkip: '跳过',
+      aiAuditSaved: '已保存，下次安装按该设置执行',
+      aiAuditSkipped: '已跳过 AI 审计',
+      aiAuditSaveFailed: '保存设置失败',
+      aiAuditRunNow: '立即检查最新插件',
+      aiAuditRunning: 'AI 审计中…',
+      aiAuditRunDone: '{risk} · {count} 条发现{cost}',
+      aiAuditRunFailed: 'AI 审计失败',
+      aiAuditLastRun: '上次：{risk} · {count} 条发现{cost}',
+      aiAuditTarget: '目标：{name}',
+      aiAuditNoTarget: '暂无可审计的插件',
+      aiAuditModelHint: '模型与时机也可在安装弹窗里选择；低价时段默认 00:30–08:30。',
+      aiAuditRiskHigh: '高风险',
+      aiAuditRiskMedium: '中风险',
+      aiAuditRiskLow: '低风险',
+      aiAuditRowLabel: 'AI',
+      aiAuditRowLine: '{risk} · {count} 条发现{cost}',
       installLater: '稍后处理',
       installNoFindings: '无命中',
       installFindingsCount: '命中详情',
@@ -822,6 +865,48 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       installDialogTitle: 'Plugin install audit',
       installDialogSummary: 'A plugin was installed or updated; here is the static audit result.',
       installDialogScanNote: 'Vigil scanned the package’s permissions, install scripts, network egress and dynamic execution; the scan is read-only and never runs plugin code.',
+      aiAuditSection: 'AI dynamic audit',
+      summaryAiAudit: 'AI audit',
+      labelAiAuditEnabled: 'Enable AI dynamic audit',
+      hintAiAuditEnabled: 'Calls your connected model for a semantic risk review of plugin sources; it spends tokens and may cost money.',
+      labelAiAuditWhen: 'Automatic check timing',
+      aiAuditWhenOffpeak: 'Low-price window only',
+      aiAuditWhenAlways: 'Always',
+      aiAuditWhenNever: 'Never',
+      labelAiAuditPriceInput: 'Input price (per 1M tokens)',
+      labelAiAuditPriceOutput: 'Output price (per 1M tokens)',
+      labelAiAuditOffpeakStart: 'Low-price window start (HH:MM)',
+      labelAiAuditOffpeakEnd: 'Low-price window end (HH:MM)',
+      labelAiAuditMaxFiles: 'Max files per scan',
+      labelAiAuditMaxBytes: 'Max bytes per scan',
+      aiAuditOobeTitle: 'AI audit (optional)',
+      aiAuditOobeNote: 'Optionally send this plugin’s sources to your connected model for a semantic audit. It spends tokens and may cost money; choose Never if unsure.',
+      aiAuditProvider: 'Provider',
+      aiAuditModel: 'Model',
+      aiAuditEffort: 'Reasoning effort',
+      aiAuditEffortDefault: 'Default',
+      aiAuditNoModels: 'No model is available; configure a model and credential in DSH settings first.',
+      aiAuditEstimate: '~{files} files · ~{tokens} tokens · {cost}',
+      aiAuditNoPrice: 'no unit price configured (token estimate only)',
+      aiAuditSaveAndRun: 'Save and check now',
+      aiAuditSaveOff: 'Save (no check)',
+      aiAuditSkip: 'Skip',
+      aiAuditSaved: 'Saved; future installs follow this setting',
+      aiAuditSkipped: 'AI audit skipped',
+      aiAuditSaveFailed: 'Failed to save settings',
+      aiAuditRunNow: 'Check latest plugin now',
+      aiAuditRunning: 'AI auditing…',
+      aiAuditRunDone: '{risk} · {count} findings{cost}',
+      aiAuditRunFailed: 'AI audit failed',
+      aiAuditLastRun: 'Last: {risk} · {count} findings{cost}',
+      aiAuditTarget: 'Target: {name}',
+      aiAuditNoTarget: 'No plugin available to audit',
+      aiAuditModelHint: 'Model and timing can also be chosen in the install dialog; the low-price window defaults to 00:30–08:30.',
+      aiAuditRiskHigh: 'high risk',
+      aiAuditRiskMedium: 'medium risk',
+      aiAuditRiskLow: 'low risk',
+      aiAuditRowLabel: 'AI',
+      aiAuditRowLine: '{risk} · {count} findings{cost}',
       installLater: 'Later',
       installNoFindings: 'No findings',
       installFindingsCount: 'Findings',
@@ -1018,6 +1103,22 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           { path: 'integrity.baseline', type: 'switch', labelKey: 'labelBaseline' },
           { path: 'integrity.canary', type: 'switch', labelKey: 'labelCanary' },
           { path: 'integrity.intervalMs', type: 'number', labelKey: 'labelInterval', min: 60000, step: 60000, unitKey: 'unitMs' },
+        ],
+      },
+      {
+        titleKey: 'aiAuditSection',
+        tab: 'audit',
+        masterPath: 'aiAudit.enabled',
+        summaryKey: 'summaryAiAudit',
+        fields: [
+          { path: 'aiAudit.enabled', type: 'switch', labelKey: 'labelAiAuditEnabled', hintKey: 'hintAiAuditEnabled' },
+          { path: 'aiAudit.when', type: 'select', labelKey: 'labelAiAuditWhen', options: [{ value: 'offpeak', labelKey: 'aiAuditWhenOffpeak' }, { value: 'always', labelKey: 'aiAuditWhenAlways' }] },
+          { path: 'aiAudit.prices.input', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceInput', min: 0, step: 0.1 },
+          { path: 'aiAudit.prices.output', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceOutput', min: 0, step: 0.1 },
+          { path: 'aiAudit.offpeak.start', type: 'text', labelKey: 'labelAiAuditOffpeakStart' },
+          { path: 'aiAudit.offpeak.end', type: 'text', labelKey: 'labelAiAuditOffpeakEnd' },
+          { path: 'aiAudit.maxFiles', type: 'number', labelKey: 'labelAiAuditMaxFiles', min: 1, step: 10, unitKey: 'unitFiles' },
+          { path: 'aiAudit.maxBytes', type: 'number', labelKey: 'labelAiAuditMaxBytes', min: 1024, step: 1024 },
         ],
       },
       {
@@ -1228,7 +1329,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         let value = getPath(draft, field.path)
         if (field.type === 'number') {
           const numeric = Number(value)
-          value = Number.isFinite(numeric) ? (field.factor ? Math.round(numeric * field.factor) : Math.round(numeric)) : 0
+          const scaled = field.precision
+            ? Math.round(numeric * 10 ** field.precision) / 10 ** field.precision
+            : field.factor ? Math.round(numeric * field.factor) : Math.round(numeric)
+          value = Number.isFinite(numeric) ? scaled : 0
         }
         if (field.type === 'select' && !field.options.some(option => option.value === value)) value = field.options[0].value
         if (field.type === 'switch' && field.values) value = value === true ? field.values.on : field.values.off
@@ -3516,6 +3620,15 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           }, valueText),
         ),
         h('div', { className: 'dsh-vigil-audit-card-divider' }),
+        audit?.ai
+          ? h('div', { className: 'dsh-vigil-audit-card-ai' },
+            h('span', { className: 'dsh-vigil-chip', 'data-active': 'true' }, t('aiAuditRowLabel')),
+            h('span', { className: 'dsh-vigil-audit-card-meta' }, t('aiAuditRowLine')
+              .replace('{risk}', aiAuditRiskLabel(audit.ai.risk, t))
+              .replace('{count}', String(audit.ai.findings ?? 0))
+              .replace('{cost}', audit.ai.cost != null ? ` · ¥${Number(audit.ai.cost).toFixed(4)}` : '')),
+            audit.ai.summary ? h('div', { className: 'dsh-vigil-row-description' }, audit.ai.summary) : null)
+          : null,
         h('div', { className: 'dsh-vigil-audit-card-foot' },
           h('span', { className: 'dsh-vigil-audit-card-meta', title: metaText }, metaText),
           h('span', { className: 'dsh-vigil-audit-card-actions' },
@@ -3538,6 +3651,249 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         open
           ? h('div', { className: 'dsh-vigil-audit-card-expanded' }, h(InstallAuditDetails, { audit, t }))
           : null,
+      )
+    }
+
+    /** Persist a partial config patch (the install OOBE writes aiAudit.*). */
+    async function savePartialConfig(clientCtx, values) {
+      const view = await loadView(clientCtx)
+      if (!view) throw new Error('settings-unavailable')
+      let patch = {}
+      for (const [path, value] of Object.entries(values)) patch = setPath(patch, path, value)
+      const response = await clientCtx.remote.settings.update(view.ns, patch, view.revision)
+      if (!response || response.ok !== true) {
+        throw new Error(response?.error?.message ?? 'settings.update failed')
+      }
+      return response.value
+    }
+
+    /** One model label for the AI-audit pickers. */
+    function aiAuditRiskLabel(risk, t) {
+      return risk === 'high' ? t('aiAuditRiskHigh') : risk === 'medium' ? t('aiAuditRiskMedium') : t('aiAuditRiskLow')
+    }
+
+    /** Shared state for the install OOBE and the settings card. */
+    function useAiAuditCatalog() {
+      const [catalog, setCatalog] = React.useState(null)
+      React.useEffect(() => {
+        let cancelled = false
+        void (async () => {
+          try {
+            const response = await fetch(AI_AUDIT_PATH, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'catalog' }),
+            })
+            const payload = await response.json().catch(() => null)
+            if (!cancelled && response.ok && payload?.ok) setCatalog(payload)
+          } catch {
+            // the pickers fall back to "use the host default model"
+          }
+        })()
+        return () => { cancelled = true }
+      }, [])
+      return catalog
+    }
+
+    /** Manual AI-audit run button on the settings card. */
+    function AiAuditCardActions(props) {
+      const { t, feedState } = props
+      const data = feedState?.data ?? {}
+      const state = data.aiAudit ?? {}
+      const audits = Array.isArray(data.installAudits) ? data.installAudits : []
+      const target = [...audits].reverse().find(audit => typeof audit?.dir === 'string' && audit.dir !== '') ?? null
+      const [busy, setBusy] = React.useState(false)
+      const [message, setMessage] = React.useState(null)
+      const run = () => {
+        if (busy || !target) return
+        setBusy(true)
+        setMessage(null)
+        void (async () => {
+          try {
+            const response = await fetch(AI_AUDIT_PATH, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'run', dir: target.dir, staticSummary: target.text ?? null }),
+            })
+            const payload = await response.json().catch(() => null)
+            if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+            const result = payload.result ?? {}
+            const cost = result.cost != null ? ` · ¥${Number(result.cost).toFixed(4)}` : ''
+            setMessage(t('aiAuditRunDone')
+              .replace('{risk}', aiAuditRiskLabel(result.result?.risk, t))
+              .replace('{count}', String(result.result?.findings?.length ?? 0))
+              .replace('{cost}', cost))
+            await refreshFeed()
+          } catch (error) {
+            setMessage(`${t('aiAuditRunFailed')}：${error instanceof Error ? error.message : String(error)}`)
+          } finally {
+            setBusy(false)
+          }
+        })()
+      }
+      return [
+        h('div', { key: 'ai-audit-actions', className: 'dsh-vigil-card-actions' },
+          h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy || !target, onClick: run },
+            busy ? t('aiAuditRunning') : t('aiAuditRunNow')),
+          state.last
+            ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditLastRun')
+              .replace('{risk}', aiAuditRiskLabel(state.last.risk, t))
+              .replace('{count}', String(state.last.findings ?? 0))
+              .replace('{cost}', state.last.cost != null ? ` · ¥${Number(state.last.cost).toFixed(4)}` : ''))
+            : null,
+          target
+            ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditTarget').replace('{name}', `${target.name}@${target.version ?? ''}`))
+            : h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoTarget')),
+          message ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, message) : null),
+        h('p', { key: 'ai-audit-hint', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('aiAuditModelHint')),
+      ]
+    }
+
+    /** Install-time OOBE: timing choice + model route + cost estimate. */
+    function AiAuditOobe(props) {
+      const { t, audit, configured, onMessage, onChanged } = props
+      const catalog = useAiAuditCatalog()
+      const [when, setWhen] = React.useState(() => (configured?.enabled ? (configured?.when === 'always' ? 'always' : 'offpeak') : 'offpeak'))
+      const [route, setRoute] = React.useState(() => ({
+        provider: configured?.route?.provider ?? '',
+        model: configured?.route?.model ?? '',
+        effort: configured?.route?.effort ?? '',
+      }))
+      const [estimate, setEstimate] = React.useState(null)
+      const [busy, setBusy] = React.useState(false)
+      const [message, setMessage] = React.useState(null)
+      const [result, setResult] = React.useState(null)
+      const providers = Array.isArray(catalog?.providers) ? catalog.providers : []
+      const currentProvider = providers.find(provider => provider.id === route.provider) ?? providers[0] ?? null
+      const models = Array.isArray(currentProvider?.models) ? currentProvider.models : []
+      const currentModel = models.find(model => model.id === route.model) ?? models[0] ?? null
+      const efforts = Array.isArray(currentModel?.efforts) ? currentModel.efforts : []
+
+      React.useEffect(() => {
+        const dir = typeof audit?.dir === 'string' ? audit.dir : ''
+        if (dir === '') {
+          setEstimate(null)
+          return undefined
+        }
+        let cancelled = false
+        void (async () => {
+          try {
+            const response = await fetch(AI_AUDIT_PATH, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'estimate', dir }),
+            })
+            const payload = await response.json().catch(() => null)
+            if (!cancelled && response.ok && payload?.ok) setEstimate(payload.estimate)
+          } catch {
+            // estimate is advisory only
+          }
+        })()
+        return () => { cancelled = true }
+      }, [audit?.dir])
+
+      const save = async runNow => {
+        if (busy) return
+        setBusy(true)
+        setMessage(null)
+        setResult(null)
+        try {
+          const enabled = when !== 'never'
+          await savePartialConfig(ctx, {
+            'aiAudit.enabled': enabled,
+            'aiAudit.when': when === 'always' ? 'always' : 'offpeak',
+            'aiAudit.provider': enabled ? (currentProvider?.id ?? '') : '',
+            'aiAudit.model': enabled ? (currentModel?.id ?? '') : '',
+            'aiAudit.effort': enabled ? route.effort : '',
+          })
+          await refreshFeed()
+          onChanged?.()
+          if (runNow && enabled && typeof audit?.dir === 'string' && audit.dir !== '') {
+            const response = await fetch(AI_AUDIT_PATH, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'run', dir: audit.dir, staticSummary: audit.text ?? null }),
+            })
+            const payload = await response.json().catch(() => null)
+            if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+            setResult(payload.result ?? {})
+            await refreshFeed()
+          } else {
+            setMessage(t('aiAuditSaved'))
+          }
+        } catch (error) {
+          const text = `${t('aiAuditSaveFailed')}：${error instanceof Error ? error.message : String(error)}`
+          setMessage(text)
+          onMessage?.(text)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const estimateText = estimate
+        ? t('aiAuditEstimate')
+          .replace('{files}', String(estimate.files ?? 0))
+          .replace('{tokens}', String((estimate.inputTokens ?? 0) + (estimate.outputTokens ?? 0)))
+          .replace('{cost}', estimate.cost != null ? `¥${Number(estimate.cost).toFixed(4)}` : t('aiAuditNoPrice'))
+        : null
+
+      return h('section', { className: 'dsh-vigil-ai-oobe' },
+        h('h4', { className: 'dsh-vigil-ai-oobe-title' }, t('aiAuditOobeTitle')),
+        h('p', { className: 'dsh-vigil-row-description' }, t('aiAuditOobeNote')),
+        h('div', { className: 'dsh-vigil-ai-oobe-choices' },
+          ['offpeak', 'always', 'never'].map(choice => h('button', {
+            key: choice,
+            type: 'button',
+            className: 'dsh-vigil-chip',
+            'data-active': when === choice ? 'true' : undefined,
+            onClick: () => setWhen(choice),
+          }, t(choice === 'offpeak' ? 'aiAuditWhenOffpeak' : choice === 'always' ? 'aiAuditWhenAlways' : 'aiAuditWhenNever')))),
+        when === 'never'
+          ? null
+          : h('div', { className: 'dsh-vigil-ai-oobe-model' },
+            providers.length === 0
+              ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoModels'))
+              : h(React.Fragment, null,
+                h('select', {
+                  className: 'dsh-vigil-select',
+                  value: currentProvider?.id ?? '',
+                  'aria-label': t('aiAuditProvider'),
+                  onChange: event => setRoute({ provider: event.target.value, model: '', effort: '' }),
+                }, ...providers.map(provider => h('option', { key: provider.id, value: provider.id }, provider.name))),
+                h('select', {
+                  className: 'dsh-vigil-select',
+                  value: currentModel?.id ?? '',
+                  'aria-label': t('aiAuditModel'),
+                  onChange: event => setRoute(previous => ({ ...previous, model: event.target.value, effort: '' })),
+                }, ...models.map(model => h('option', { key: model.id, value: model.id }, model.name))),
+                efforts.length > 0
+                  ? h('select', {
+                    className: 'dsh-vigil-select',
+                    value: route.effort,
+                    'aria-label': t('aiAuditEffort'),
+                    onChange: event => setRoute(previous => ({ ...previous, effort: event.target.value })),
+                  }, h('option', { value: '' }, t('aiAuditEffortDefault')), ...efforts.map(effort => h('option', { key: effort.id, value: effort.id }, effort.name)))
+                  : null)),
+        estimateText ? h('p', { className: 'dsh-vigil-meta' }, estimateText) : null,
+        result
+          ? h('p', { className: 'dsh-vigil-meta' }, t('aiAuditRunDone')
+            .replace('{risk}', aiAuditRiskLabel(result.result?.risk, t))
+            .replace('{count}', String(result.result?.findings?.length ?? 0))
+            .replace('{cost}', result.cost != null ? ` · ¥${Number(result.cost).toFixed(4)}` : ''))
+          : message ? h('p', { className: 'dsh-vigil-meta', role: 'status' }, message) : null,
+        h('div', { className: 'dsh-vigil-card-actions' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-vigil-button',
+            disabled: busy,
+            onClick: () => { void save(when !== 'never') },
+          }, busy ? t('aiAuditRunning') : when === 'never' ? t('aiAuditSaveOff') : t('aiAuditSaveAndRun')),
+          h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy, onClick: () => { setWhen('never'); setMessage(t('aiAuditSkipped')) } }, t('aiAuditSkip')),
+        ),
       )
     }
 
@@ -3633,6 +3989,13 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               h('path', { d: 'M4 4 12 12 M12 4 4 12', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))),
         ),
         h('div', { className: 'dsh-vigil-modal-body dsh-vigil-modal-body-fill' },
+          h(AiAuditOobe, {
+            t,
+            audit: alerts[alerts.length - 1],
+            configured: data?.aiAudit,
+            onMessage: setMessage,
+            onChanged: () => { void refreshFeed() },
+          }),
           h('ul', { className: 'dsh-vigil-install-list' }, alerts.slice().reverse().map(audit => h(InstallAuditRow, {
             key: `${audit.name}-${audit.version ?? ''}-${audit.at}`,
             audit,
@@ -3862,6 +4225,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           return `${decisionLabelOf(getPath(draft, 'sentinel.runtimeGuard'), t)} · ${decisionLabelOf(getPath(draft, 'sentinel.canary'), t)}`
         case 'auditSection':
           return `${t('statusAudit').replace('{count}', String(data.audit?.count ?? 0))} · ${onOffLabel(getPath(draft, 'auditLog.anchor.enabled') === true, t)}`
+        case 'aiAuditSection': {
+          const state = data.aiAudit ?? {}
+          const whenLabel = state.when === 'always' ? t('aiAuditWhenAlways') : t('aiAuditWhenOffpeak')
+          return `${onOffLabel(state.enabled === true, t)} · ${whenLabel}${state.last ? ` · ${aiAuditRiskLabel(state.last.risk, t)}` : ''}`
+        }
         case 'integritySection': {
           const minutes = Math.max(1, Math.round((Number(getPath(draft, 'integrity.intervalMs')) || 0) / 60000))
           return `${onOffLabel(getPath(draft, 'integrity.enabled') === true, t)} · ${t('labelInterval')} ${minutes} ${t('unitMinutes')}`
@@ -3954,6 +4322,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                   ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, actions.quarantineMessage)
                   : null),
             ]
+          case 'aiAuditSection':
+            return [h(AiAuditCardActions, { key: 'ai-audit-card', t, feedState: actions.feedState })]
           case 'auditSection':
             return [
               h('div', { key: 'audit-actions', className: 'dsh-vigil-card-actions' },
@@ -5070,6 +5440,13 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-quarantine-modal-foot .dsh-vigil-meta { margin-right: auto; }
 .dsh-vigil-quarantine-progress { white-space: nowrap; }
 .dsh-vigil-install-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+/* Install OOBE: paid AI-audit opt-in inside the install-audit modal. */
+.dsh-vigil-ai-oobe { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin: 0 0 14px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-layer-1); }
+.dsh-vigil-audit-card-ai { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 0; }
+.dsh-vigil-ai-oobe-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
+.dsh-vigil-ai-oobe-choices { display: flex; gap: 8px; flex-wrap: wrap; }
+.dsh-vigil-ai-oobe-model { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.dsh-vigil-ai-oobe-model .dsh-vigil-select { min-width: 120px; }
 .dsh-vigil-audit-card { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
 .dsh-vigil-audit-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }
 .dsh-vigil-audit-card-name { font-size: 14px; line-height: 20px; color: var(--dsw-alias-label-primary); }
