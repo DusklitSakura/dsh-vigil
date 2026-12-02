@@ -466,6 +466,27 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditTarget: '目标：{name}',
       aiAuditNoTarget: '暂无可审计的插件',
       aiAuditModelHint: '模型与时机也可在安装弹窗里选择；低价时段默认 00:30–08:30。',
+      oobeModePreset: '快捷预设',
+      oobeModeCustom: '自定义',
+      oobePresetLenientDesc: '只拦截明显危险操作，尽量少打扰。',
+      oobePresetStandardDesc: '日常推荐：危险操作拦截，可疑操作询问。',
+      oobePresetStrictDesc: '严格模式：敏感操作一律拦截，最安全但更常打断。',
+      oobeStepPolicy: '安全策略',
+      oobeStepAi: 'AI 审计',
+      oobeNext: '下一步',
+      oobeBack: '上一步',
+      oobeFinish: '完成',
+      oobeGroupThresholds: '删除防护',
+      oobeGroupQuarantine: '隔离区',
+      oobeGroupApproval: '提示与审批',
+      oobeGroupPrivacy: '隐私',
+      oobeGroupAppearance: '外观',
+      oobeAiOffpeakDesc: '只在低价时段自动检查，兼顾成本。',
+      oobeAiAlwaysDesc: '每次安装或更新都调用模型检查，费用最高。',
+      oobeAiNeverDesc: '不调用模型，仅保留静态审计。',
+      oobeAiAdvanced: '高级',
+      oobeRunThis: '保存后对本次插件运行一次',
+      oobeSaved: '已保存设置',
       aiAuditRiskHigh: '高风险',
       aiAuditRiskMedium: '中风险',
       aiAuditRiskLow: '低风险',
@@ -920,6 +941,27 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditTarget: 'Target: {name}',
       aiAuditNoTarget: 'No plugin available to audit',
       aiAuditModelHint: 'Model and timing can also be chosen in the install dialog; the low-price window defaults to 00:30–08:30.',
+      oobeModePreset: 'Quick presets',
+      oobeModeCustom: 'Custom',
+      oobePresetLenientDesc: 'Block only clearly dangerous actions and keep interruptions minimal.',
+      oobePresetStandardDesc: 'Recommended: block dangerous actions and ask about suspicious ones.',
+      oobePresetStrictDesc: 'Strict: block every sensitive action; safest, but it interrupts more often.',
+      oobeStepPolicy: 'Safety policy',
+      oobeStepAi: 'AI audit',
+      oobeNext: 'Next',
+      oobeBack: 'Back',
+      oobeFinish: 'Finish',
+      oobeGroupThresholds: 'Deletion guard',
+      oobeGroupQuarantine: 'Quarantine',
+      oobeGroupApproval: 'Prompts & approval',
+      oobeGroupPrivacy: 'Privacy',
+      oobeGroupAppearance: 'Appearance',
+      oobeAiOffpeakDesc: 'Run only inside the low-price window to keep costs down.',
+      oobeAiAlwaysDesc: 'Call the model on every install or update; highest cost.',
+      oobeAiNeverDesc: 'Skip the model call and keep the static audit only.',
+      oobeAiAdvanced: 'Advanced',
+      oobeRunThis: 'Run once for this plugin after saving',
+      oobeSaved: 'Settings saved',
       aiAuditRiskHigh: 'high risk',
       aiAuditRiskMedium: 'medium risk',
       aiAuditRiskLow: 'low risk',
@@ -4128,6 +4170,441 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     }
 
     /**
+     * Unified install-time OOBE wizard: step 1 safety policy (presets or a
+     * folded custom form), step 2 optional AI audit (timing, route, cost).
+     * The two old flat blocks are gone; a single footer owns the step actions.
+     */
+    function InstallOobe(props) {
+      const { t, audit, configured, onMessage, onChanged } = props
+      const catalog = useAiAuditCatalog()
+      const [step, setStep] = React.useState(1)
+      const [ready, setReady] = React.useState(false)
+      const [mode, setMode] = React.useState('preset')
+      const [preset, setPreset] = React.useState('standard')
+      const [maxFiles, setMaxFiles] = React.useState(1000)
+      const [maxBytesMiB, setMaxBytesMiB] = React.useState(300)
+      const [quarantineEnabled, setQuarantineEnabled] = React.useState(true)
+      const [ttlDays, setTtlDays] = React.useState(7)
+      const [inlineApproval, setInlineApproval] = React.useState(true)
+      const [logArguments, setLogArguments] = React.useState(true)
+      const [locale, setLocale] = React.useState('auto')
+      const [openGroups, setOpenGroups] = React.useState({})
+      const [when, setWhen] = React.useState(() => {
+        if (!configured?.configured) return 'offpeak'
+        if (configured?.enabled !== true) return 'never'
+        return configured?.when === 'always' ? 'always' : 'offpeak'
+      })
+      const [route, setRoute] = React.useState(() => ({
+        provider: configured?.route?.provider ?? '',
+        model: configured?.route?.model ?? '',
+        effort: configured?.route?.effort ?? '',
+      }))
+      const [estimate, setEstimate] = React.useState(null)
+      const [prices, setPrices] = React.useState(() => ({
+        input: Number(configured?.prices?.input) || 0,
+        output: Number(configured?.prices?.output) || 0,
+      }))
+      const [offpeak, setOffpeak] = React.useState(() => ({
+        start: configured?.offpeak?.start ?? '00:30',
+        end: configured?.offpeak?.end ?? '08:30',
+      }))
+      const [aiMaxFiles, setAiMaxFiles] = React.useState(() => Number(configured?.maxFiles) || 80)
+      const [aiMaxBytes, setAiMaxBytes] = React.useState(() => Number(configured?.maxBytes) || 262144)
+      const [advancedOpen, setAdvancedOpen] = React.useState(false)
+      const [runThis, setRunThis] = React.useState(true)
+      const [busy, setBusy] = React.useState(false)
+      const [message, setMessage] = React.useState(null)
+
+      // Prefill step 1 from the live config. The defaults above stay usable if
+      // the settings view is unavailable (the wizard then saves them as-is).
+      React.useEffect(() => {
+        let cancelled = false
+        void (async () => {
+          try {
+            const view = await loadView(ctx)
+            const value = view?.value
+            if (cancelled || !value) return
+            setMaxFiles(Number(getPath(value, 'deleteGuard.thresholds.maxFiles')) || 1000)
+            setMaxBytesMiB(Math.round((Number(getPath(value, 'deleteGuard.thresholds.maxBytes')) || 0) / MIB) || 300)
+            setQuarantineEnabled(getPath(value, 'quarantine.enabled') !== false)
+            setTtlDays(Number(getPath(value, 'quarantine.ttlDays')) || 7)
+            setInlineApproval(getPath(value, 'notify.inlineApproval') !== false)
+            setLogArguments(getPath(value, 'auditLog.logArguments') !== false)
+            const loadedLocale = getPath(value, 'locale')
+            setLocale(typeof loadedLocale === 'string' && LOCALE_FIELD.options.some(option => option.value === loadedLocale) ? loadedLocale : 'auto')
+          } catch {
+            // keep the defaults; the wizard can still save them
+          } finally {
+            if (!cancelled) setReady(true)
+          }
+        })()
+        return () => { cancelled = true }
+      }, [])
+
+      // Advisory file/token estimate for the audited plugin directory.
+      React.useEffect(() => {
+        const dir = typeof audit?.dir === 'string' ? audit.dir : ''
+        if (dir === '') {
+          setEstimate(null)
+          return undefined
+        }
+        let cancelled = false
+        void (async () => {
+          try {
+            const response = await fetch(AI_AUDIT_PATH, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'estimate', dir }),
+            })
+            const payload = await response.json().catch(() => null)
+            if (!cancelled && response.ok && payload?.ok) setEstimate(payload.estimate)
+          } catch {
+            // estimate is advisory only
+          }
+        })()
+        return () => { cancelled = true }
+      }, [audit?.dir])
+
+      const providers = Array.isArray(catalog?.providers) ? catalog.providers : []
+      const currentProvider = providers.find(provider => provider.id === route.provider) ?? providers[0] ?? null
+      const models = Array.isArray(currentProvider?.models) ? currentProvider.models : []
+      const currentModel = models.find(model => model.id === route.model) ?? models[0] ?? null
+      const efforts = Array.isArray(currentModel?.efforts) ? currentModel.efforts : []
+
+      const aiEnabled = when !== 'never'
+      const hasAuditTarget = typeof audit?.dir === 'string' && audit.dir !== ''
+      const estimatedTokens = estimate ? (Number(estimate.inputTokens) || 0) + (Number(estimate.outputTokens) || 0) : 0
+      const localCost = estimate && (Number(prices.input) > 0 || Number(prices.output) > 0)
+        ? Math.round((((Number(estimate.inputTokens) || 0) / 1_000_000) * (Number(prices.input) || 0)
+          + ((Number(estimate.outputTokens) || 0) / 1_000_000) * (Number(prices.output) || 0)) * 10000) / 10000
+        : null
+      const estimateText = estimate
+        ? t('aiAuditEstimate')
+          .replace('{files}', String(estimate.files ?? 0))
+          .replace('{tokens}', String(estimatedTokens))
+          .replace('{cost}', localCost != null ? `¥${localCost.toFixed(4)}` : t('aiAuditNoPrice'))
+        : null
+
+      const applyPreset = name => {
+        setPreset(name)
+        const thresholds = PRESETS[name]?.deleteGuard?.thresholds
+        if (!thresholds) return
+        setMaxFiles(Number(thresholds.maxFiles) || 1000)
+        setMaxBytesMiB(Number(thresholds.maxBytes) || 300)
+      }
+
+      const toggleGroup = key => setOpenGroups(previous => ({ ...previous, [key]: !previous[key] }))
+
+      const goStep = index => {
+        if (busy || index === step) return
+        setMessage(null)
+        setStep(index)
+      }
+
+      const finish = () => {
+        if (busy || !ready) return
+        setBusy(true)
+        setMessage(null)
+        void (async () => {
+          try {
+            const values = {}
+            // Preset mode writes the preset's other decisions too; custom mode
+            // only writes what the visible rows expose.
+            if (mode === 'preset') Object.assign(values, flattenPreset(PRESETS[preset] ?? PRESETS.standard))
+            values['deleteGuard.thresholds.maxFiles'] = Math.max(1, Math.round(Number(maxFiles) || 1))
+            values['deleteGuard.thresholds.maxBytes'] = Math.max(1, Math.round(Number(maxBytesMiB) || 1)) * MIB
+            values['quarantine.enabled'] = quarantineEnabled === true
+            values['quarantine.ttlDays'] = Math.max(1, Math.round(Number(ttlDays) || 7))
+            values['notify.inlineApproval'] = inlineApproval === true
+            values['auditLog.logArguments'] = logArguments === true
+            values.locale = locale
+            values['aiAudit.enabled'] = aiEnabled
+            values['aiAudit.when'] = when === 'always' ? 'always' : 'offpeak'
+            values['aiAudit.provider'] = aiEnabled ? (currentProvider?.id ?? '') : ''
+            values['aiAudit.model'] = aiEnabled ? (currentModel?.id ?? '') : ''
+            values['aiAudit.effort'] = aiEnabled ? route.effort : ''
+            values['aiAudit.prices.input'] = Number(prices.input) || 0
+            values['aiAudit.prices.output'] = Number(prices.output) || 0
+            values['aiAudit.offpeak.start'] = offpeak.start || '00:30'
+            values['aiAudit.offpeak.end'] = offpeak.end || '08:30'
+            values['aiAudit.maxFiles'] = Math.max(1, Math.round(Number(aiMaxFiles) || 80))
+            values['aiAudit.maxBytes'] = Math.max(1024, Math.round(Number(aiMaxBytes) || 262144))
+            values['aiAudit.configuredAt'] = new Date().toISOString()
+            await savePartialConfig(ctx, values)
+            await refreshFeed()
+            onChanged?.()
+            if (runThis && aiEnabled && hasAuditTarget) {
+              const response = await fetch(AI_AUDIT_PATH, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ action: 'run', dir: audit.dir, staticSummary: audit.text ?? null }),
+              })
+              const payload = await response.json().catch(() => null)
+              if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+              const result = payload.result ?? {}
+              const cost = result.cost != null ? ` · ¥${Number(result.cost).toFixed(4)}` : ''
+              setMessage(t('aiAuditRunDone')
+                .replace('{risk}', aiAuditRiskLabel(result.result?.risk, t))
+                .replace('{count}', String(result.result?.findings?.length ?? 0))
+                .replace('{cost}', cost))
+              await refreshFeed()
+            } else {
+              setMessage(t('oobeSaved'))
+            }
+          } catch (error) {
+            const text = `${t('aiAuditSaveFailed')}：${error instanceof Error ? error.message : String(error)}`
+            setMessage(text)
+            onMessage?.(text)
+          } finally {
+            setBusy(false)
+          }
+        })()
+      }
+
+      // ---- small render helpers (existing classes keep the settings look) ----
+      const chevron = open => h('svg', {
+        className: 'dsh-vigil-oobe-chevron',
+        viewBox: '0 0 16 16',
+        width: 12,
+        height: 12,
+        'aria-hidden': true,
+        'data-open': open ? 'true' : undefined,
+      }, h('path', { d: 'M6 4l4 4-4 4', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))
+
+      const numberField = (key, labelKey, value, onChange, options = {}) => h('div', { key, className: 'dsh-vigil-oobe-field' },
+        h('span', { className: 'dsh-vigil-oobe-field-label' }, t(labelKey)),
+        h('input', {
+          type: 'number',
+          className: 'dsh-vigil-input',
+          min: options.min ?? 1,
+          step: options.step ?? 1,
+          value,
+          'aria-label': t(labelKey),
+          disabled: busy,
+          onChange: event => onChange(Number(event.target.value) || 0),
+        }))
+
+      const priceField = (key, labelKey, value, onChange) => h('div', { key, className: 'dsh-vigil-oobe-field' },
+        h('span', { className: 'dsh-vigil-oobe-field-label' }, t(labelKey)),
+        h('input', {
+          type: 'number',
+          min: 0,
+          step: '0.1',
+          className: 'dsh-vigil-input',
+          value,
+          'aria-label': t(labelKey),
+          disabled: busy,
+          onChange: event => onChange(Number(event.target.value) || 0),
+        }))
+
+      const timeField = (key, labelKey, value, onChange) => h('div', { key, className: 'dsh-vigil-oobe-field' },
+        h('span', { className: 'dsh-vigil-oobe-field-label' }, t(labelKey)),
+        h('input', {
+          type: 'text',
+          className: 'dsh-vigil-input',
+          style: { width: '72px', textAlign: 'center' },
+          value,
+          'aria-label': t(labelKey),
+          disabled: busy,
+          onChange: event => onChange(event.target.value),
+        }))
+
+      const switchField = (key, labelKey, checked, onChange) => h('div', { key, className: 'dsh-vigil-oobe-field' },
+        h('span', { className: 'dsh-vigil-oobe-field-label' }, t(labelKey)),
+        h(Switch, { checked, label: t(labelKey), disabled: busy, onChange }))
+
+      const group = (key, titleKey, body) => h('div', { key, className: 'dsh-vigil-oobe-group' },
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-oobe-group-head',
+          'aria-expanded': openGroups[key] ? 'true' : 'false',
+          disabled: busy,
+          onClick: () => toggleGroup(key),
+        },
+        h('span', { className: 'dsh-vigil-oobe-group-title' }, t(titleKey)),
+        chevron(openGroups[key])),
+        openGroups[key] ? h('div', { className: 'dsh-vigil-oobe-group-body' }, body) : null)
+
+      // ---- step 1: presets / folded custom form ----
+      const presetCards = [
+        { name: 'lenient', labelKey: 'presetLenient', descKey: 'oobePresetLenientDesc' },
+        { name: 'standard', labelKey: 'presetStandard', descKey: 'oobePresetStandardDesc' },
+        { name: 'strict', labelKey: 'presetStrict', descKey: 'oobePresetStrictDesc' },
+      ].map(card => h('button', {
+        key: card.name,
+        type: 'button',
+        className: 'dsh-vigil-oobe-card',
+        'data-active': preset === card.name ? 'true' : undefined,
+        'aria-pressed': preset === card.name ? 'true' : 'false',
+        disabled: busy,
+        onClick: () => applyPreset(card.name),
+      },
+      h('span', { className: 'dsh-vigil-oobe-card-title' }, t(card.labelKey)),
+      h('span', { className: 'dsh-vigil-oobe-card-desc' }, t(card.descKey))))
+
+      const localeRow = h('div', { key: 'locale', className: 'dsh-vigil-oobe-field' },
+        h('span', { className: 'dsh-vigil-oobe-field-label' }, t('labelLocale')),
+        h('select', {
+          className: 'dsh-vigil-select',
+          value: locale,
+          'aria-label': t('labelLocale'),
+          disabled: busy,
+          onChange: event => setLocale(event.target.value),
+        }, ...LOCALE_FIELD.options.map(option => h('option', { key: option.value, value: option.value }, t(option.labelKey)))))
+
+      const policyBody = h('div', { key: 'policy', className: 'dsh-vigil-oobe-body' },
+        h('div', { className: 'dsh-vigil-ai-oobe-choices dsh-vigil-oobe-mode', role: 'group', 'aria-label': t('oobeStepPolicy') },
+          h('button', {
+            type: 'button',
+            className: 'dsh-vigil-chip',
+            'data-active': mode === 'preset' ? 'true' : undefined,
+            'aria-pressed': mode === 'preset' ? 'true' : 'false',
+            disabled: busy,
+            onClick: () => setMode('preset'),
+          }, t('oobeModePreset')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-vigil-chip',
+            'data-active': mode === 'custom' ? 'true' : undefined,
+            'aria-pressed': mode === 'custom' ? 'true' : 'false',
+            disabled: busy,
+            onClick: () => setMode('custom'),
+          }, t('oobeModeCustom'))),
+        mode === 'preset'
+          ? h('div', { className: 'dsh-vigil-oobe-cards' }, presetCards)
+          : h('div', { className: 'dsh-vigil-oobe-groups' },
+            group('thresholds', 'oobeGroupThresholds', [
+              numberField('max-files', 'labelMaxFiles', maxFiles, setMaxFiles, { step: 100 }),
+              numberField('max-bytes', 'labelMaxBytes', maxBytesMiB, setMaxBytesMiB, { step: 10 }),
+            ]),
+            group('quarantine', 'oobeGroupQuarantine', [
+              switchField('quarantine-enabled', 'installOobeQuarantine', quarantineEnabled, setQuarantineEnabled),
+              numberField('ttl-days', 'labelTtl', ttlDays, setTtlDays),
+            ]),
+            group('approval', 'oobeGroupApproval', [
+              switchField('inline-approval', 'installOobeInlineApproval', inlineApproval, setInlineApproval),
+            ]),
+            group('privacy', 'oobeGroupPrivacy', [
+              switchField('log-arguments', 'installOobeLogArguments', logArguments, setLogArguments),
+            ]),
+            group('appearance', 'oobeGroupAppearance', [localeRow])))
+
+      // ---- step 2: AI audit timing, route, advanced pricing, estimate ----
+      const aiCards = [
+        { value: 'offpeak', labelKey: 'aiAuditWhenOffpeak', descKey: 'oobeAiOffpeakDesc' },
+        { value: 'always', labelKey: 'aiAuditWhenAlways', descKey: 'oobeAiAlwaysDesc' },
+        { value: 'never', labelKey: 'aiAuditWhenNever', descKey: 'oobeAiNeverDesc' },
+      ].map(card => h('button', {
+        key: card.value,
+        type: 'button',
+        className: 'dsh-vigil-oobe-card',
+        'data-active': when === card.value ? 'true' : undefined,
+        'aria-pressed': when === card.value ? 'true' : 'false',
+        disabled: busy,
+        onClick: () => setWhen(card.value),
+      },
+      h('span', { className: 'dsh-vigil-oobe-card-title' }, t(card.labelKey)),
+      h('span', { className: 'dsh-vigil-oobe-card-desc' }, t(card.descKey))))
+
+      const modelPicker = providers.length === 0
+        ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoModels'))
+        : h(React.Fragment, null,
+          h('select', {
+            className: 'dsh-vigil-select',
+            value: currentProvider?.id ?? '',
+            'aria-label': t('aiAuditProvider'),
+            disabled: busy,
+            onChange: event => setRoute({ provider: event.target.value, model: '', effort: '' }),
+          }, ...providers.map(provider => h('option', { key: provider.id, value: provider.id }, provider.name))),
+          h('select', {
+            className: 'dsh-vigil-select',
+            value: currentModel?.id ?? '',
+            'aria-label': t('aiAuditModel'),
+            disabled: busy,
+            onChange: event => setRoute(previous => ({ ...previous, model: event.target.value, effort: '' })),
+          }, ...models.map(model => h('option', { key: model.id, value: model.id }, model.name))),
+          efforts.length > 0
+            ? h('select', {
+              className: 'dsh-vigil-select',
+              value: route.effort,
+              'aria-label': t('aiAuditEffort'),
+              disabled: busy,
+              onChange: event => setRoute(previous => ({ ...previous, effort: event.target.value })),
+            }, h('option', { value: '' }, t('aiAuditEffortDefault')), ...efforts.map(effort => h('option', { key: effort.id, value: effort.id }, effort.name)))
+            : null)
+
+      const aiBody = h('div', { key: 'ai', className: 'dsh-vigil-oobe-body' },
+        h('div', { className: 'dsh-vigil-oobe-cards' }, aiCards),
+        aiEnabled
+          ? h(React.Fragment, null,
+            h('div', { className: 'dsh-vigil-ai-oobe-model' }, modelPicker),
+            h('div', { className: 'dsh-vigil-ai-oobe-model' },
+              h('button', {
+                type: 'button',
+                className: 'dsh-vigil-oobe-advanced-toggle',
+                'aria-expanded': advancedOpen ? 'true' : 'false',
+                disabled: busy,
+                onClick: () => setAdvancedOpen(previous => !previous),
+              }, chevron(advancedOpen), t('oobeAiAdvanced'))),
+            advancedOpen
+              ? h('div', { className: 'dsh-vigil-oobe-advanced' },
+                priceField('price-input', 'labelAiAuditPriceInput', prices.input, value => setPrices(previous => ({ ...previous, input: value }))),
+                priceField('price-output', 'labelAiAuditPriceOutput', prices.output, value => setPrices(previous => ({ ...previous, output: value }))),
+                timeField('offpeak-start', 'labelAiAuditOffpeakStart', offpeak.start, value => setOffpeak(previous => ({ ...previous, start: value }))),
+                timeField('offpeak-end', 'labelAiAuditOffpeakEnd', offpeak.end, value => setOffpeak(previous => ({ ...previous, end: value }))),
+                numberField('ai-max-files', 'labelAiAuditMaxFiles', aiMaxFiles, setAiMaxFiles, { step: 10 }),
+                numberField('ai-max-bytes', 'labelAiAuditMaxBytes', aiMaxBytes, setAiMaxBytes, { step: 1024, min: 1024 }),
+                h('p', { key: 'price-note', className: 'dsh-vigil-meta' }, t('aiAuditPriceNote')))
+              : null,
+            estimateText ? h('p', { className: 'dsh-vigil-meta' }, estimateText) : null,
+            hasAuditTarget
+              ? h('div', { className: 'dsh-vigil-oobe-run' },
+                h('button', {
+                  type: 'button',
+                  role: 'checkbox',
+                  'aria-checked': runThis ? 'true' : 'false',
+                  className: 'dsh-vigil-check',
+                  'aria-label': t('oobeRunThis'),
+                  disabled: busy,
+                  onClick: () => setRunThis(previous => !previous),
+                }, runThis ? h('span', { className: 'dsh-vigil-check-mark', 'aria-hidden': true }, '✓') : null),
+                h('span', null, t('oobeRunThis')))
+              : null)
+          : null)
+
+      const body = step === 1 ? policyBody : aiBody
+
+      return h('section', { className: 'dsh-vigil-ai-oobe dsh-vigil-oobe' },
+        h('h4', { className: 'dsh-vigil-ai-oobe-title' }, t(step === 1 ? 'installOobeTitle' : 'aiAuditOobeTitle')),
+        h('p', { className: 'dsh-vigil-row-description' }, t(step === 1 ? 'installOobeNote' : 'aiAuditOobeNote')),
+        h('div', { className: 'dsh-vigil-tabs dsh-vigil-oobe-steps', role: 'tablist', 'aria-label': t('installDialogTitle') },
+          [1, 2].map(index => h('button', {
+            key: index,
+            type: 'button',
+            role: 'tab',
+            className: 'dsh-vigil-tab',
+            'data-active': step === index ? 'true' : undefined,
+            'aria-selected': step === index ? 'true' : 'false',
+            disabled: busy,
+            onClick: () => goStep(index),
+          },
+          h('span', { className: 'dsh-vigil-oobe-step-index' }, String(index)),
+          t(index === 1 ? 'oobeStepPolicy' : 'oobeStepAi')))),
+        body,
+        h('div', { className: 'dsh-vigil-oobe-footer' },
+          h('span', { className: 'dsh-vigil-oobe-status', role: 'status' }, message ?? ''),
+          h('div', { className: 'dsh-vigil-oobe-actions' },
+            step === 2
+              ? h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy, onClick: () => goStep(1) }, t('oobeBack'))
+              : null,
+            step === 1
+              ? h('button', { type: 'button', className: 'dsh-vigil-button dsh-vigil-button-primary', disabled: busy || !ready, onClick: () => goStep(2) }, t('oobeNext'))
+              : h('button', { type: 'button', className: 'dsh-vigil-button dsh-vigil-button-primary', disabled: busy || !ready, onClick: finish }, busy ? t('aiAuditRunning') : t('oobeFinish')))))
+    }
+
+    /**
      * Global install-audit alert, registered on the root-scoped `shell.overlay`:
      * a new install/update opens a near-fullscreen modal with the static audit
      * result. It is never rendered inside the conversation.
@@ -4219,8 +4696,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               h('path', { d: 'M4 4 12 12 M12 4 4 12', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))),
         ),
         h('div', { className: 'dsh-vigil-modal-body dsh-vigil-modal-body-fill' },
-          h(InstallPolicyOobe, { t, onMessage: setMessage }),
-          h(AiAuditOobe, {
+          h(InstallOobe, {
             t,
             audit: alerts[alerts.length - 1],
             configured: data?.aiAudit,
@@ -5678,6 +6154,55 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-ai-oobe-choices { display: flex; gap: 8px; flex-wrap: wrap; }
 .dsh-vigil-ai-oobe-model { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .dsh-vigil-ai-oobe-model .dsh-vigil-select { min-width: 120px; }
+/* Install OOBE wizard: step bar, selectable cards, folded groups, footer.
+   Step-content enter animation is layered on `.dsh-vigil-oobe-body` separately. */
+.dsh-vigil-oobe-steps { margin: 0; }
+.dsh-vigil-oobe-mode { display: inline-flex; flex-wrap: nowrap; align-self: flex-start; gap: 0; padding: 2px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); }
+.dsh-vigil-oobe-mode .dsh-vigil-chip { height: 26px; border: none; border-radius: 999px; background: transparent; }
+.dsh-vigil-oobe-mode .dsh-vigil-chip:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(38, 49, 72, 0.06)); }
+.dsh-vigil-oobe-mode .dsh-vigil-chip[data-active='true'] { background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font-weight: 600; box-shadow: var(--dsw-elevation-panel, 0 1px 3px rgba(0, 0, 0, 0.12)); }
+.dsh-vigil-oobe-step-index { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 6px; border-radius: 50%; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 10px; font-weight: 600; line-height: 1; }
+.dsh-vigil-tab[data-active='true'] .dsh-vigil-oobe-step-index { background: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary-foreground, #fff); }
+.dsh-vigil-oobe-body { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.dsh-vigil-oobe-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.dsh-vigil-oobe-card { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-layer-1); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color var(--ds-transition-duration, 0.15s) var(--ds-ease-in-out, ease), background var(--ds-transition-duration, 0.15s) var(--ds-ease-in-out, ease); }
+.dsh-vigil-oobe-card:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(38, 49, 72, 0.06)); }
+.dsh-vigil-oobe-card:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 1px; }
+.dsh-vigil-oobe-card[data-active='true'] { border-color: var(--dsw-alias-brand-primary); background: var(--dsw-alias-interactive-bg-hover, rgba(38, 49, 72, 0.06)); }
+.dsh-vigil-oobe-card:disabled { opacity: 0.5; cursor: default; }
+.dsh-vigil-oobe-card-title { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.dsh-vigil-oobe-card-desc { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dsh-vigil-oobe-groups { display: flex; flex-direction: column; border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.dsh-vigil-oobe-group { display: flex; flex-direction: column; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
+.dsh-vigil-oobe-group-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 0; border: none; background: transparent; color: var(--dsw-alias-label-primary); font: inherit; text-align: left; cursor: pointer; }
+.dsh-vigil-oobe-group-head:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(38, 49, 72, 0.06)); }
+.dsh-vigil-oobe-group-head:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: -2px; }
+.dsh-vigil-oobe-group-title { flex: 1; min-width: 0; font-size: 13px; line-height: 20px; }
+.dsh-vigil-oobe-group-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 10px; }
+.dsh-vigil-oobe-chevron { flex: none; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); transition: transform var(--ds-transition-duration, 0.15s) var(--ds-ease-in-out, ease); }
+.dsh-vigil-oobe-chevron[data-open='true'] { transform: rotate(90deg); }
+.dsh-vigil-oobe-field { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; }
+.dsh-vigil-oobe-field-label { min-width: 118px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.dsh-vigil-oobe-field .dsh-vigil-input { width: 96px; }
+.dsh-vigil-oobe-advanced-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: none; background: transparent; color: var(--dsw-alias-brand-primary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; }
+.dsh-vigil-oobe-advanced-toggle:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 1px; }
+.dsh-vigil-oobe-advanced { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-layer-2); }
+.dsh-vigil-oobe-run { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.dsh-vigil-oobe-footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.dsh-vigil-oobe-status { flex: 1; min-width: 0; margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow-wrap: anywhere; }
+.dsh-vigil-oobe-actions { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.dsh-vigil-oobe-actions .dsh-vigil-button { height: 28px; font-size: 12px; }
+/* Smooth step/group entry; disabled for users who ask for reduced motion. */
+@keyframes dsh-vigil-oobe-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+.dsh-vigil-oobe-body { animation: dsh-vigil-oobe-in 0.18s var(--ds-ease-in-out, ease); }
+.dsh-vigil-oobe-group-body { animation: dsh-vigil-oobe-in 0.15s var(--ds-ease-in-out, ease); }
+.dsh-vigil-oobe-card { transition: border-color var(--ds-transition-duration, 0.15s) var(--ds-ease-in-out, ease), background var(--ds-transition-duration, 0.15s) var(--ds-ease-in-out, ease), transform var(--ds-transition-duration, 0.15s) var(--ds-ease-in-out, ease); }
+.dsh-vigil-oobe-card:hover:not(:disabled) { transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-vigil-oobe-body,
+  .dsh-vigil-oobe-group-body,
+  .dsh-vigil-oobe-card { animation: none; transition: none; transform: none; }
+}
 .dsh-vigil-audit-card { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
 .dsh-vigil-audit-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }
 .dsh-vigil-audit-card-name { font-size: 14px; line-height: 20px; color: var(--dsw-alias-label-primary); }
