@@ -443,6 +443,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditNoModels: '当前没有可用模型，请先在 DSH 设置里配置模型与凭据。',
       aiAuditEstimate: '预计 {files} 个文件 · 约 {tokens} tokens · {cost}',
       aiAuditNoPrice: '未配置单价，仅显示 token 估算',
+      aiAuditPriceNote: '单价用于费用预估；填 0 则只显示 tokens。低价时段按本地时间判断。',
       aiAuditSaveAndRun: '保存并检查本次',
       aiAuditSaveOff: '保存（不检查）',
       aiAuditSkip: '跳过',
@@ -888,6 +889,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditNoModels: 'No model is available; configure a model and credential in DSH settings first.',
       aiAuditEstimate: '~{files} files · ~{tokens} tokens · {cost}',
       aiAuditNoPrice: 'no unit price configured (token estimate only)',
+      aiAuditPriceNote: 'Prices feed the estimate; 0 shows tokens only. The low-price window uses local time.',
       aiAuditSaveAndRun: 'Save and check now',
       aiAuditSaveOff: 'Save (no check)',
       aiAuditSkip: 'Skip',
@@ -3762,6 +3764,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         effort: configured?.route?.effort ?? '',
       }))
       const [estimate, setEstimate] = React.useState(null)
+      const [prices, setPrices] = React.useState(() => ({
+        input: Number(configured?.prices?.input) || 0,
+        output: Number(configured?.prices?.output) || 0,
+      }))
+      const [offpeak, setOffpeak] = React.useState(() => ({
+        start: configured?.offpeak?.start ?? '00:30',
+        end: configured?.offpeak?.end ?? '08:30',
+      }))
       const [busy, setBusy] = React.useState(false)
       const [message, setMessage] = React.useState(null)
       const [result, setResult] = React.useState(null)
@@ -3808,6 +3818,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             'aiAudit.provider': enabled ? (currentProvider?.id ?? '') : '',
             'aiAudit.model': enabled ? (currentModel?.id ?? '') : '',
             'aiAudit.effort': enabled ? route.effort : '',
+            'aiAudit.prices.input': Number(prices.input) || 0,
+            'aiAudit.prices.output': Number(prices.output) || 0,
+            'aiAudit.offpeak.start': offpeak.start || '00:30',
+            'aiAudit.offpeak.end': offpeak.end || '08:30',
           })
           await refreshFeed()
           onChanged?.()
@@ -3834,11 +3848,16 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         }
       }
 
+      const estimatedTokens = estimate ? (Number(estimate.inputTokens) || 0) + (Number(estimate.outputTokens) || 0) : 0
+      const localCost = estimate && (Number(prices.input) > 0 || Number(prices.output) > 0)
+        ? Math.round((((Number(estimate.inputTokens) || 0) / 1_000_000) * (Number(prices.input) || 0)
+          + ((Number(estimate.outputTokens) || 0) / 1_000_000) * (Number(prices.output) || 0)) * 10000) / 10000
+        : null
       const estimateText = estimate
         ? t('aiAuditEstimate')
           .replace('{files}', String(estimate.files ?? 0))
-          .replace('{tokens}', String((estimate.inputTokens ?? 0) + (estimate.outputTokens ?? 0)))
-          .replace('{cost}', estimate.cost != null ? `¥${Number(estimate.cost).toFixed(4)}` : t('aiAuditNoPrice'))
+          .replace('{tokens}', String(estimatedTokens))
+          .replace('{cost}', localCost != null ? `¥${localCost.toFixed(4)}` : t('aiAuditNoPrice'))
         : null
 
       return h('section', { className: 'dsh-vigil-ai-oobe' },
@@ -3878,6 +3897,52 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                     onChange: event => setRoute(previous => ({ ...previous, effort: event.target.value })),
                   }, h('option', { value: '' }, t('aiAuditEffortDefault')), ...efforts.map(effort => h('option', { key: effort.id, value: effort.id }, effort.name)))
                   : null)),
+        when === 'never'
+          ? null
+          : h(React.Fragment, null,
+            h('div', { className: 'dsh-vigil-ai-oobe-model' },
+              h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelAiAuditOffpeakStart')),
+              h('input', {
+                type: 'text',
+                className: 'dsh-vigil-input',
+                style: { width: '72px', textAlign: 'center' },
+                value: offpeak.start,
+                'aria-label': t('labelAiAuditOffpeakStart'),
+                onChange: event => setOffpeak(previous => ({ ...previous, start: event.target.value })),
+              }),
+              h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelAiAuditOffpeakEnd')),
+              h('input', {
+                type: 'text',
+                className: 'dsh-vigil-input',
+                style: { width: '72px', textAlign: 'center' },
+                value: offpeak.end,
+                'aria-label': t('labelAiAuditOffpeakEnd'),
+                onChange: event => setOffpeak(previous => ({ ...previous, end: event.target.value })),
+              })),
+            h('div', { className: 'dsh-vigil-ai-oobe-model' },
+              h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelAiAuditPriceInput')),
+              h('input', {
+                type: 'number',
+                min: 0,
+                step: '0.1',
+                className: 'dsh-vigil-input',
+                style: { width: '96px' },
+                value: prices.input,
+                'aria-label': t('labelAiAuditPriceInput'),
+                onChange: event => setPrices(previous => ({ ...previous, input: Number(event.target.value) || 0 })),
+              }),
+              h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelAiAuditPriceOutput')),
+              h('input', {
+                type: 'number',
+                min: 0,
+                step: '0.1',
+                className: 'dsh-vigil-input',
+                style: { width: '96px' },
+                value: prices.output,
+                'aria-label': t('labelAiAuditPriceOutput'),
+                onChange: event => setPrices(previous => ({ ...previous, output: Number(event.target.value) || 0 })),
+              })),
+            h('p', { className: 'dsh-vigil-meta' }, t('aiAuditPriceNote'))),
         estimateText ? h('p', { className: 'dsh-vigil-meta' }, estimateText) : null,
         result
           ? h('p', { className: 'dsh-vigil-meta' }, t('aiAuditRunDone')
