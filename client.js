@@ -84,14 +84,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     const zh = {
       nav: '守夜人',
       title: '守夜人',
-      intro: '在插件安装前做静态风险审计，运行时拦截或询问危险操作，并把被拦截的删除放入本地隔离区以便恢复。它不是安全边界，只负责降低风险。',
+      intro: '安装前静态审计、运行时拦截；被拦下的删除可在隔离区恢复。',
       loading: '正在读取配置…',
       missing: '没有找到 dsh-vigil 的配置项。请确认插件已启用，然后刷新页面。',
       error: '读取配置失败',
       retry: '重试',
       autoSaved: '已保存',
       autoSaving: '保存中…',
-      autoSaveIdle: '修改后自动保存并立即生效',
+      autoSaveIdle: '自动保存已开启',
       autoSaveError: '自动保存失败',
       retrySave: '重试保存',
       reloadConfig: '重新读取',
@@ -129,15 +129,15 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       integritySection: '完整性自检',
       scanSection: '静态审计',
       labelAstEnabled: 'AST 别名分析',
-      hintAstEnabled: '用 acorn 解析 JS，跟踪 require/import 与 cp.exec 等本地别名，把真正调用点报出来；缺少 acorn 或解析失败时自动回退正则。',
+      hintAstEnabled: '用 acorn 解析 JS，跟踪 require/import 与 cp.exec 别名并报出真实调用点；解析失败时回退正则。',
       labelAstLevel: 'AST 命中等级',
       labelOsvEnabled: '已知漏洞查询（OSV）',
       trustSection: '官方包信任（内容哈希）',
       labelTrustOfficial: '视为官方的名称 / 作用域',
-      hintTrustOfficial: '每行一个：精确包名，或 @scope / @scope/* 作用域。只有列在这里的包才做内容哈希校验；留空表示不做任何“按名字信任”。',
+      hintTrustOfficial: '每行一个包名或 @scope / @scope/*；只有列出的包才做内容哈希校验，留空表示不按名字信任。',
       labelTrustPins: '期望内容哈希',
-      hintTrustPins: '每行一个 name@version=sha256（64 位十六进制）。首次通过门禁的官方包会自动记录哈希，这里用于覆盖或手工固定。',
-      hintOsvEnabled: '安装前用 api.osv.dev 查询该包版本是否有已知漏洞；需要网络，查询失败按“未知”处理，不会当成干净。默认关闭。',
+      hintTrustPins: '每行一个 name@version=sha256（64 位十六进制）；通过门禁的官方包自动记录，可在此覆盖或预置。',
+      hintOsvEnabled: '安装前查询 api.osv.dev 已知漏洞；需要网络，失败按未知处理。默认关闭。',
       hintAstLevel: '低 → 提示级；中 → 可疑（默认）。高 → 高危，安装前会询问是否继续。',
       optAstLow: '低（提示）',
       optAstMedium: '中（可疑）',
@@ -164,7 +164,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       statusLoading: '正在读取运行状态…',
       statusMode: '模式：{mode}',
       statusBoardTitle: '守夜人状态监控',
-      statusRefresh: '刷新',
       statusCellMode: '模式',
       statusCellDecisions: '最近决策',
       statusCellQuarantine: '隔离区',
@@ -208,10 +207,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelAllowSelfUninstall: '允许代理卸载本插件',
       hintAllowSelfUninstall: '关闭时，删除/卸载/替换 dsh-vigil 自身的工具调用会被自保护守卫拒绝',
       labelSelfProtection: '保护插件自身',
-      hintSelfProtection: '默认直接拦截删除、写入/编辑、卸载/停用或替换插件自身与状态目录；改为“询问”后会在对话内等你允许（不支持直接允许）',
+      hintSelfProtection: '拦截删除、写入、卸载、停用或替换插件自身与状态目录；选“询问”可在对话内逐次确认。',
       labelTools: '注册 vigil_* 工具',
       labelRulesDir: '外部规则包目录',
-      hintRulesDir: 'YAML 规则包（凭证路径/密钥形态/外发 API 等）；留空用 <DSH_HOME>/vigil/rules，规则更新无需重装插件',
+      hintRulesDir: 'YAML 规则包目录；留空用 <DSH_HOME>/vigil/rules，更新规则无需重装插件。',
       hintTools: '关闭后代理无法使用扫描、状态、隔离区、审计等工具',
       labelKillSwitch: '紧急停用开关',
       hintKillSwitch: '允许 DISABLED 文件与环境变量绕过全部拦截（用于紧急恢复）',
@@ -246,24 +245,24 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelPersistence: '写入开机自启',
       labelPluginInstall: '安装或移除插件',
       labelDestructiveSystem: '不可逆的系统破坏',
-      hintDestructiveSystem: '格盘/分区、注册表删除与导入、卷影副本/备份、事件日志、关闭 Defender/防火墙/UAC、根证书、系统账户与权限文件等；默认拒绝',
+      hintDestructiveSystem: '格盘/分区、注册表删除、卷影副本、事件日志、安全设置等系统破坏；默认拒绝',
       labelDestructiveData: '大规模数据破坏',
       labelCanaryBait: '蜜罐诱饵检测',
-      hintCanaryBait: '在状态目录埋入带随机令牌的凭据诱饵，并检查出站请求是否携带该令牌，命中即确认为凭证外泄。allow = 关闭；ask = 命中时询问（http 同步请求无法等待确认时按拒绝处理）；deny = 直接阻止。只覆盖 fetch 与 http/https。',
+      hintCanaryBait: '命中携带诱饵令牌的出站请求即确认为凭证外泄；只覆盖 fetch 与 http/https。',
       labelRuntimeGuard: '进程内运行时守卫',
-      hintRuntimeGuard: '直接在宿主进程里拦截插件代码删除/覆盖凭证或系统路径、以及下载即执行的命令。allow = 关闭；ask = 命中时询问（同步 API 无法等待确认时按拒绝处理）；deny = 直接阻止。ESM 命名导入、worker_threads 与原生模块不在覆盖范围内。',
-      hintDestructiveData: 'SQL 删库删表、Redis/Mongo 清库、Docker/K8s/云资源删除、Terraform destroy、Git 历史销毁、批量杀进程/关机等；默认询问',
+      hintRuntimeGuard: '在插件进程内拦截删除/覆盖凭证或系统路径、以及下载即执行；无法等待确认的调用按拒绝处理。',
+      hintDestructiveData: '删库删表、Redis/Mongo 清库、容器/云资源删除、Git 历史重写、批量杀进程或关机；默认询问',
       labelQuarantineEnabled: '可逆化删除',
       labelTtl: '保留天数',
       labelMaxEntries: '最多保留条目数',
-      hintMaxEntries: '隔离区最多保存多少条被拦截的删除备份；达到上限后新的删除仍会被拦截，但不再移入隔离区。它不参与删除判定，删除阈值在「删除防护」里。',
+      hintMaxEntries: '隔离区最多保留的备份条数；达到上限后新的删除仍会被拦截，但不再移入隔离区。',
       labelIntegrityEnabled: '完整性自检',
       labelBaseline: '文件基线哈希',
       labelCanary: '金丝雀文件',
       labelInterval: '检查间隔',
       labelAuditEnabled: '审计日志',
       labelAnchorEnabled: '链头锚定（HMAC）',
-      hintAnchorEnabled: '用环境变量里的密钥对链头做 HMAC，防止整链被重写；密钥名见 auditLog.anchor.keyEnv（默认 DSH_VIGIL_ANCHOR_KEY）',
+      hintAnchorEnabled: '用环境变量里的密钥对链头做 HMAC，便于发现整链重写（默认 DSH_VIGIL_ANCHOR_KEY）。',
       labelAnchorEveryN: '锚定间隔',
       unitRecords: '条',
       labelLogArguments: '记录参数摘要',
@@ -288,7 +287,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelNotifyAsk: '询问时也提示',
       hintNotifyAsk: '“询问”类决策通常会在审批界面出现，这里仍记录一条提示',
       labelInlineApproval: '在对话内直接审批',
-      hintInlineApproval: '“询问”的调用会停在输入框上方，由你点允许/拒绝；关闭则交给宿主审批界面',
+      hintInlineApproval: '开启时“询问”会停在输入框上方由你点允许/拒绝；关闭后交给宿主审批，若宿主审批不可用（如“完全权限”会话）或页面不在线，会直接按拒绝处理且不弹框。',
       hintAlertSection: '未聚焦时提醒有待审批的请求，避免在其他窗口工作时漏掉',
       labelAlertEnabled: '启用审批提示',
       labelAlertSound: '播放提示音',
@@ -479,14 +478,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     const en = {
       nav: 'Vigil',
       title: 'Vigil',
-      intro: 'Audits plugins before install, blocks or questions dangerous operations at runtime, and keeps blocked deletions recoverable in a local quarantine. It reduces risk; it is not a security boundary.',
+      intro: 'Pre-install audit and runtime blocking; blocked deletions stay recoverable.',
       loading: 'Loading configuration…',
       missing: 'No dsh-vigil configuration entry was found. Confirm the plugin is enabled and refresh the page.',
       error: 'Could not read configuration',
       retry: 'Retry',
       autoSaved: 'Saved',
       autoSaving: 'Saving…',
-      autoSaveIdle: 'Changes save automatically and apply immediately',
+      autoSaveIdle: 'Auto-save on',
       autoSaveError: 'Auto-save failed',
       retrySave: 'Retry saving',
       reloadConfig: 'Reload',
@@ -524,15 +523,15 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       integritySection: 'Integrity',
       scanSection: 'Static audit',
       labelAstEnabled: 'AST alias analysis',
-      hintAstEnabled: 'Parse JS with acorn, follow local aliases (require/import, cp.exec) and report the real call sites; falls back to regex if acorn is missing or parsing fails.',
+      hintAstEnabled: 'Parses JS with acorn, follows require/import and cp.exec aliases to the real call site; falls back to regex on failure.',
       labelAstLevel: 'AST hit level',
       labelOsvEnabled: 'Known-vulnerability lookup (OSV)',
       trustSection: 'Official package trust (content hash)',
       labelTrustOfficial: 'Names / scopes treated as official',
-      hintTrustOfficial: 'One per line: an exact package name, or a @scope / @scope/* scope. Only these packages are content-hash verified; empty means no name-based trust at all.',
+      hintTrustOfficial: 'One per line: a package name or @scope / @scope/*. Only these are content-hash verified; empty disables name-based trust.',
       labelTrustPins: 'Expected content hashes',
-      hintTrustPins: 'One per line: name@version=sha256 (64 hex chars). An official package that passes the gate is pinned automatically; use this to override or pre-set a hash.',
-      hintOsvEnabled: 'Queries api.osv.dev for known vulnerabilities before install. Needs network; a failed lookup counts as unknown, never as clean. Off by default.',
+      hintTrustPins: 'One per line: name@version=sha256 (64 hex). Passing official packages are pinned automatically; override or pre-set here.',
+      hintOsvEnabled: 'Looks up api.osv.dev before install. Needs network; failures count as unknown. Off by default.',
       hintAstLevel: 'Low → notice; Medium → review (default); High → blocker, the install gate asks before continuing.',
       optAstLow: 'Low (notice)',
       optAstMedium: 'Medium (review)',
@@ -559,7 +558,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       statusLoading: 'Reading runtime status…',
       statusMode: 'Mode: {mode}',
       statusBoardTitle: 'Watcher status',
-      statusRefresh: 'Refresh',
       statusCellMode: 'Mode',
       statusCellDecisions: 'Recent decisions',
       statusCellQuarantine: 'Quarantine',
@@ -603,10 +601,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelAllowSelfUninstall: 'Allow the agent to uninstall this plugin',
       hintAllowSelfUninstall: 'When off, tool calls that delete/uninstall/replace dsh-vigil are denied by the self-protection guard',
       labelSelfProtection: 'Protect the plugin itself',
-      hintSelfProtection: 'Deny deleting, writing/editing, uninstalling, disabling or replacing the plugin/state dirs; choose "Ask" to park the call for Allow/Deny (Allow-all is not offered)',
+      hintSelfProtection: 'Blocks delete/write/uninstall/disable/replace of the plugin or state dirs; choose "Ask" to confirm per call.',
       labelTools: 'Register vigil_* tools',
       labelRulesDir: 'External rule pack directory',
-      hintRulesDir: 'YAML rule packs (credential paths, secret shapes, egress APIs); empty means <DSH_HOME>/vigil/rules, so rules can update without reinstalling the plugin.',
+      hintRulesDir: 'YAML rule-pack directory; empty means <DSH_HOME>/vigil/rules, so rules update without reinstalling the plugin.',
       hintTools: 'When off the agent cannot call the scan/status/quarantine/audit tools',
       labelKillSwitch: 'Emergency stop switch',
       hintKillSwitch: 'Allows the DISABLED file and env var to bypass interception (recovery)',
@@ -642,24 +640,24 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelPersistence: 'Persistence writes',
       labelPluginInstall: 'Install or remove plugins',
       labelDestructiveSystem: 'Irreversible system destruction',
-      hintDestructiveSystem: 'Disk/partition format, registry delete/import, shadow copies and backups, event logs, disabling Defender/firewall/UAC, root certificates, system accounts and permission files; denied by default',
+      hintDestructiveSystem: 'Disk/partition format, registry deletion, shadow copies, event logs and security settings; denied by default',
       labelDestructiveData: 'Large-scale data destruction',
       labelCanaryBait: 'Honeypot canary',
-      hintCanaryBait: 'Plants a credential-shaped bait file with a random token and watches outbound requests for it; a match confirms exfiltration. allow = off; ask = prompt on match (sync http requests cannot wait, so they deny); deny = block. Covers fetch and http/https.',
+      hintCanaryBait: 'Any outbound request carrying the bait token confirms exfiltration; covers fetch and http/https.',
       labelRuntimeGuard: 'In-process runtime guard',
-      hintRuntimeGuard: 'Blocks plugin code that deletes/overwrites credential or system paths inside the host process, and download-and-execute commands. allow = off; ask = prompt on match (sync APIs cannot wait, so they deny); deny = block. ESM named imports, worker_threads and native modules are out of reach.',
-      hintDestructiveData: 'SQL DROP/TRUNCATE, Redis/Mongo flush, Docker/K8s/cloud resource deletion, terraform destroy, git history rewrite, mass process kills and shutdown; asked by default',
+      hintRuntimeGuard: 'Blocks deleting/overwriting credential or system paths and download-and-execute inside the plugin process; unconfirmable calls are denied.',
+      hintDestructiveData: 'SQL drops, Redis/Mongo flushes, container/cloud deletion, git history rewrites, mass kills or shutdown; asks by default',
       labelQuarantineEnabled: 'Reversible deletion',
       labelTtl: 'Retention days',
       labelMaxEntries: 'Max entries kept',
-      hintMaxEntries: 'How many blocked-deletion backups the quarantine keeps; at the limit new deletions are still blocked but not moved here. This is not the deletion threshold — that lives under Deletion guard.',
+      hintMaxEntries: 'How many blocked-deletion backups the quarantine keeps; at the limit new deletions are still blocked but not moved here.',
       labelIntegrityEnabled: 'Integrity checks',
       labelBaseline: 'Shipped-file baseline',
       labelCanary: 'Canary file',
       labelInterval: 'Check interval',
       labelAuditEnabled: 'Audit log',
       labelAnchorEnabled: 'Chain-head anchor (HMAC)',
-      hintAnchorEnabled: 'HMAC the chain head with a key from the environment, so a full rewrite is detectable; see auditLog.anchor.keyEnv (default DSH_VIGIL_ANCHOR_KEY).',
+      hintAnchorEnabled: 'HMACs the chain head with a key from the environment so a full rewrite is detectable (default DSH_VIGIL_ANCHOR_KEY).',
       labelAnchorEveryN: 'Anchor every',
       unitRecords: 'records',
       labelLogArguments: 'Log argument summaries',
@@ -684,7 +682,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelNotifyAsk: 'Also notice questions',
       hintNotifyAsk: 'Ask decisions still record a notice in the conversation',
       labelInlineApproval: 'Approve inside the conversation',
-      hintInlineApproval: 'Questions park above the input until you pick allow/deny; turn off to use the host approval dialog',
+      hintInlineApproval: 'On: questions park above the input for allow/deny. Off: the host approves them; if host approvals are unavailable (e.g. a full-access session) or the page is offline, the request is denied without a prompt.',
       hintAlertSection: 'Remind you about a pending approval while another application is focused',
       labelAlertEnabled: 'Enable approval alerts',
       labelAlertSound: 'Play a chime',
@@ -3765,7 +3763,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           },
           h('span', { className: 'dsh-vigil-status-label' }, cell.label),
           h('span', { className: 'dsh-vigil-status-value' }, cell.value)))),
-        h('button', { type: 'button', className: 'dsh-vigil-link dsh-vigil-status-refresh', onClick: () => { void refreshFeed() } }, t('statusRefresh')),
         statusBoard.foot ? h('p', { className: 'dsh-vigil-status-foot' }, statusBoard.foot) : null)
     }
 
@@ -4001,33 +3998,41 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         }
       }
       const summary = groupSummary(group, draft, actions.feedState, t)
+      const extraNodes = extras()
+      // A card with only a master switch has nothing to open: no chevron, no
+      // click target that would expand an empty body.
+      const expandable = detailFields.length > 0 || extraNodes.length > 0
+      const titles = h('span', { className: 'dsh-vigil-card-titles' },
+        h('span', { className: 'dsh-vigil-card-title' }, t(group.titleKey)),
+        summary ? h('span', { className: 'dsh-vigil-card-summary' }, summary) : null)
+      const masterNode = master
+        ? h('span', { className: 'dsh-vigil-card-master', title: master.hintKey ? t(master.hintKey) : undefined },
+          h(Switch, {
+            checked: getPath(draft, master.path) === true,
+            label: t(master.labelKey),
+            disabled: monitorDisabled,
+            onChange: next => onChange(master.path, next),
+          }))
+        : null
       return h('section', {
         key: group.titleKey,
         className: 'dsh-vigil-card',
-        'data-open': open ? 'true' : undefined,
+        'data-open': expandable && open ? 'true' : undefined,
       },
-      h('div', { className: 'dsh-vigil-card-head' },
-        h('button', {
-          type: 'button',
-          className: 'dsh-vigil-card-toggle',
-          'aria-expanded': open ? 'true' : 'false',
-          onClick: onToggle,
-        },
-        h('span', { className: 'dsh-vigil-card-titles' },
-          h('span', { className: 'dsh-vigil-card-title' }, t(group.titleKey)),
-          summary ? h('span', { className: 'dsh-vigil-card-summary' }, summary) : null),
-        h('svg', { className: 'dsh-vigil-card-chevron', 'data-open': open ? 'true' : undefined, viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': true },
-          h('path', { d: 'M6.5 4 10.5 8 6.5 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
-        master
-          ? h('span', { className: 'dsh-vigil-card-master', title: master.hintKey ? t(master.hintKey) : undefined },
-            h(Switch, {
-              checked: getPath(draft, master.path) === true,
-              label: t(master.labelKey),
-              disabled: monitorDisabled,
-              onChange: next => onChange(master.path, next),
-            }))
-          : null),
-      open
+      expandable
+        ? h('div', { className: 'dsh-vigil-card-head' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-vigil-card-toggle',
+            'aria-expanded': open ? 'true' : 'false',
+            onClick: onToggle,
+          },
+          titles,
+          h('svg', { className: 'dsh-vigil-card-chevron', 'data-open': open ? 'true' : undefined, viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': true },
+            h('path', { d: 'M6.5 4 10.5 8 6.5 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
+          masterNode)
+        : h('div', { className: 'dsh-vigil-card-head dsh-vigil-card-head-static' }, titles, masterNode),
+      expandable && open
         ? h('div', { className: 'dsh-vigil-card-body' },
           masterOff
             ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('groupDisabledNote'))
@@ -4043,7 +4048,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               || (field.path === 'notify.alert.raiseWindow' && feed.alertWindow?.mode === 'unavailable'),
             onChange,
           })),
-          ...extras())
+          ...extraNodes)
         : null)
     }
 
@@ -4392,6 +4397,23 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         }
       }, [ctx, applyLoad])
 
+      // Manual reload: keep the page mounted and spin the icon for two turns so
+      // the click has visible feedback.
+      const reloadTimerRef = React.useRef(null)
+      const [reloading, setReloading] = React.useState(false)
+      React.useEffect(() => () => {
+        if (reloadTimerRef.current !== null) clearTimeout(reloadTimerRef.current)
+      }, [])
+      const reload = React.useCallback(() => {
+        setReloading(true)
+        void load()
+        if (reloadTimerRef.current !== null) clearTimeout(reloadTimerRef.current)
+        reloadTimerRef.current = setTimeout(() => {
+          reloadTimerRef.current = null
+          setReloading(false)
+        }, 720)
+      }, [load])
+
       React.useEffect(() => {
         void load()
         if (typeof ctx.remote?.$on !== 'function') return undefined
@@ -4678,37 +4700,49 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             saveState === 'error'
               ? h('button', { type: 'button', className: 'dsh-vigil-button', onClick: () => { void persist(JSON.parse(JSON.stringify(draftRef.current))) } }, t('retrySave'))
               : null,
-            h('button', { type: 'button', className: 'dsh-vigil-button', onClick: () => { void load() } }, t('reloadConfig')))),
+            h('button', {
+              type: 'button',
+              className: 'dsh-vigil-icon-button',
+              'aria-label': t('reloadConfig'),
+              title: t('reloadConfig'),
+              'data-spinning': reloading ? 'true' : undefined,
+              onClick: reload,
+            }, h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true },
+              h('path', { d: 'M13 8a5 5 0 1 1-1.46-3.54M13 2.5V6H9.5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))))),
         h(SettingsStatusStrip, { t, statusBoard }),
         h('div', { className: 'dsh-vigil-toolbar' },
-          h('span', { className: 'dsh-vigil-mode-control' },
-            h(Switch, {
-              checked: monitor === false,
-              label: t('labelEnforceShort'),
-              onChange: next => onChange('mode', next),
-            }),
-            h('span', { className: 'dsh-vigil-mode-label' }, t('labelEnforceShort'))),
-          h('span', { className: 'dsh-vigil-toolbar-field' },
-            h('span', { className: 'dsh-vigil-toolbar-label' }, t('presets')),
-            h(SelectControl, {
-              value: 'none',
-              options: PRESET_OPTIONS,
-              t,
-              label: t('presets'),
-              onChange: next => {
-                if (next !== 'none') applyPreset(next)
-              },
-            })),
-          h('span', { className: 'dsh-vigil-toolbar-field' },
-            h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelLocale')),
-            h(SelectControl, {
-              value: typeof getPath(draft, 'locale') === 'string' ? getPath(draft, 'locale') : LOCALE_FIELD.options[0].value,
-              options: LOCALE_FIELD.options,
-              t,
-              label: t('labelLocale'),
-              onChange: next => onChange('locale', next),
-            })),
+          h('div', { className: 'dsh-vigil-toolbar-row' },
+            h('span', { className: 'dsh-vigil-mode-control' },
+              h(Switch, {
+                checked: monitor === false,
+                label: t('labelEnforceShort'),
+                onChange: next => onChange('mode', next),
+              }),
+              h('span', { className: 'dsh-vigil-mode-label' }, t('labelEnforceShort'))),
+            h('span', { className: 'dsh-vigil-toolbar-field' },
+              h('span', { className: 'dsh-vigil-toolbar-label' }, t('presets')),
+              h(SelectControl, {
+                value: 'none',
+                options: PRESET_OPTIONS,
+                t,
+                label: t('presets'),
+                onChange: next => {
+                  if (next !== 'none') applyPreset(next)
+                },
+              })),
+            h('span', { className: 'dsh-vigil-toolbar-field' },
+              h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelLocale')),
+              h(SelectControl, {
+                value: typeof getPath(draft, 'locale') === 'string' ? getPath(draft, 'locale') : LOCALE_FIELD.options[0].value,
+                options: LOCALE_FIELD.options,
+                t,
+                label: t('labelLocale'),
+                onChange: next => onChange('locale', next),
+              }))),
           h('span', { className: 'dsh-vigil-search' },
+            h('svg', { className: 'dsh-vigil-search-icon', viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true },
+              h('circle', { cx: 7, cy: 7, r: 4.25, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5 }),
+              h('path', { d: 'M10.2 10.2 13.5 13.5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' })),
             h('input', {
               type: 'text',
               className: 'dsh-vigil-input dsh-vigil-search-input',
@@ -4814,15 +4848,19 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-status-ok .dsh-vigil-status-value { color: var(--dsw-alias-label-success, #1a7f37); }
 .dsh-vigil-status-warn .dsh-vigil-status-value { color: var(--dsw-alias-state-warn-primary, #9a6700); }
 .dsh-vigil-status-bad .dsh-vigil-status-value { color: var(--dsw-alias-state-error-primary, #c93a3a); }
-.dsh-vigil-status-refresh { flex: none; }
 .dsh-vigil-status-foot { flex-basis: 100%; margin: 0; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
-.dsh-vigil-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 2px 0 4px; }
+/* Two fixed rows: controls, then a full-width search. Keeping the search on
+   its own row stops it from wrapping/jumping when a card expands and the host
+   panel gains a scrollbar. */
+.dsh-vigil-toolbar { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 4px; }
+.dsh-vigil-toolbar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .dsh-vigil-mode-control { display: inline-flex; align-items: center; gap: 8px; }
 .dsh-vigil-mode-label { font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); white-space: nowrap; }
 .dsh-vigil-toolbar-field { display: inline-flex; align-items: center; gap: 8px; }
 .dsh-vigil-toolbar-label { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
-.dsh-vigil-search { position: relative; display: inline-flex; align-items: center; margin-left: auto; }
-.dsh-vigil-search-input { width: 220px; padding-right: 26px; }
+.dsh-vigil-search { position: relative; display: flex; align-items: center; width: 100%; }
+.dsh-vigil-search-icon { position: absolute; left: 9px; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); pointer-events: none; }
+.dsh-vigil-search .dsh-vigil-search-input { width: 100%; min-width: 0; height: 30px; padding-right: 26px; padding-left: 30px; text-align: left; }
 .dsh-vigil-search-clear { position: absolute; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 4px; background: transparent; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
 .dsh-vigil-search-clear:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-label-primary); }
 .dsh-vigil-tabs { display: flex; align-items: center; gap: 2px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); overflow-x: auto; }
@@ -4933,6 +4971,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-switch[data-on='true'] .dsh-vigil-switch-knob { transform: translateX(20px); }
 .dsh-vigil-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 0 4px; }
 .dsh-vigil-button { height: 28px; padding: 0 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm, 6px); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; }
+.dsh-vigil-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: var(--dsw-radius-sm, 6px); background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.dsh-vigil-icon-button:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-label-primary); }
+.dsh-vigil-icon-button:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: -2px; }
+@keyframes dsh-vigil-reload-spin { from { transform: rotate(0deg); } to { transform: rotate(720deg); } }
+.dsh-vigil-icon-button[data-spinning='true'] svg { animation: dsh-vigil-reload-spin 0.7s ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .dsh-vigil-icon-button[data-spinning='true'] svg { animation: none; } }
 .dsh-vigil-button:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); }
 .dsh-vigil-button:disabled { opacity: 0.5; cursor: default; }
 .dsh-vigil-button-primary { border-color: transparent; background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-brand-primary)); color: var(--dsw-alias-label-primary-foreground, #fff); }
