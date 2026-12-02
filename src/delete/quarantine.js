@@ -200,44 +200,47 @@ export function createQuarantine(config, logger) {
 
   /**
    * Move one entry back to its original path.
+   * Failures carry a stable `code` so a browser surface can react to the one
+   * recoverable case (`path-occupied`, answered with an explicit `force` re-run)
+   * without matching on human-readable text.
    * @param {string} id
    * @param {{ force?: boolean }} [options]
-   * @returns {{ ok: boolean, restoredTo?: string, conflictPath?: string, error?: string }}
+   * @returns {{ ok: boolean, restoredTo?: string, conflictPath?: string, error?: string, code?: string }}
    */
   function restore(id, options = {}) {
-    if (!enabled || !ready) return { ok: false, error: '隔离区未启用' }
-    if (!ENTRY_ID_RE.test(String(id ?? ''))) return { ok: false, error: `隔离区条目 id 不合法：${String(id)}` }
+    if (!enabled || !ready) return { ok: false, code: 'disabled', error: '隔离区未启用' }
+    if (!ENTRY_ID_RE.test(String(id ?? ''))) return { ok: false, code: 'invalid-id', error: `隔离区条目 id 不合法：${String(id)}` }
     const entry = entries().find(item => item.id === id)
-    if (!entry) return { ok: false, error: `未找到隔离区条目 ${id}` }
+    if (!entry) return { ok: false, code: 'not-found', error: `未找到隔离区条目 ${id}` }
     const originalPath = typeof entry.originalPath === 'string' ? entry.originalPath : ''
-    if (!isAbsolute(originalPath)) return { ok: false, error: '清单缺少可用的原始路径' }
+    if (!isAbsolute(originalPath)) return { ok: false, code: 'manifest', error: '清单缺少可用的原始路径' }
     const payloadFile = join(dir, entry.id, 'payload', basename(originalPath) || 'payload')
-    if (!isWithin(dir, payloadFile)) return { ok: false, error: '清单的原始路径与条目不一致' }
-    if (isWithin(dir, originalPath)) return { ok: false, error: '原始路径位于隔离区内部，拒绝恢复' }
-    if (!existsSync(payloadFile)) return { ok: false, error: '隔离区载荷缺失，可能已被手动删除' }
+    if (!isWithin(dir, payloadFile)) return { ok: false, code: 'manifest', error: '清单的原始路径与条目不一致' }
+    if (isWithin(dir, originalPath)) return { ok: false, code: 'unsafe-path', error: '原始路径位于隔离区内部，拒绝恢复' }
+    if (!existsSync(payloadFile)) return { ok: false, code: 'payload-missing', error: '隔离区载荷缺失，可能已被手动删除' }
     try {
       const payloadStat = lstatSync(payloadFile)
-      if (payloadStat.isSymbolicLink()) return { ok: false, error: '隔离区载荷是符号链接，拒绝恢复' }
+      if (payloadStat.isSymbolicLink()) return { ok: false, code: 'payload-invalid', error: '隔离区载荷是符号链接，拒绝恢复' }
       if (entry.kind === 'file') {
         if (Number.isInteger(entry.bytes) && payloadStat.size !== entry.bytes) {
-          return { ok: false, error: '载荷大小与清单不一致，拒绝恢复（可能已被篡改）' }
+          return { ok: false, code: 'payload-invalid', error: '载荷大小与清单不一致，拒绝恢复（可能已被篡改）' }
         }
         if (typeof entry.sha256 === 'string' && entry.sha256 !== '' && sha256(readFileSync(payloadFile)) !== entry.sha256) {
-          return { ok: false, error: '载荷 sha256 与清单不一致，拒绝恢复（可能已被篡改）' }
+          return { ok: false, code: 'payload-invalid', error: '载荷 sha256 与清单不一致，拒绝恢复（可能已被篡改）' }
         }
       } else if (entry.kind === 'directory' && Number.isInteger(entry.bytes)) {
         const measured = measureTree(payloadFile)
         if (measured.bytes !== entry.bytes) {
-          return { ok: false, error: '目录载荷大小与清单不一致，拒绝恢复（可能已被篡改）' }
+          return { ok: false, code: 'payload-invalid', error: '目录载荷大小与清单不一致，拒绝恢复（可能已被篡改）' }
         }
       }
     } catch (error) {
-      return { ok: false, error: `无法校验隔离区载荷：${String(error)}` }
+      return { ok: false, code: 'payload-invalid', error: `无法校验隔离区载荷：${String(error)}` }
     }
     /** @type {string|null} */
     let conflictPath = null
     if (existsSync(originalPath) && !options.force) {
-      return { ok: false, error: `原路径已被占用：${originalPath}（使用 force 覆盖）` }
+      return { ok: false, code: 'path-occupied', error: `原路径已被占用：${originalPath}（使用 force 覆盖）` }
     }
     if (existsSync(originalPath) && options.force) {
       // Never destroy what is already there silently: move it aside first and
@@ -246,14 +249,14 @@ export function createQuarantine(config, logger) {
       try {
         renameSync(originalPath, conflictPath)
       } catch (error) {
-        return { ok: false, error: `无法让位原路径：${String(error)}` }
+        return { ok: false, code: 'conflict-failed', error: `无法让位原路径：${String(error)}` }
       }
     }
     ensureDir(dirname(originalPath))
     try {
       movePath(payloadFile, originalPath, entry.kind)
     } catch (error) {
-      return { ok: false, error: `恢复失败：${error instanceof Error ? error.message : String(error)}`, conflictPath: conflictPath ?? undefined }
+      return { ok: false, code: 'restore-failed', error: `恢复失败：${error instanceof Error ? error.message : String(error)}`, conflictPath: conflictPath ?? undefined }
     }
     removeEntryDir(join(dir, entry.id))
     return { ok: true, restoredTo: originalPath, ...(conflictPath ? { conflictPath } : {}) }
@@ -264,21 +267,21 @@ export function createQuarantine(config, logger) {
    * silently destroys the last copy (FR-4.3).
    * @param {string} id
    * @param {{ confirm?: boolean }} [options]
-   * @returns {{ ok: boolean, error?: string }}
+   * @returns {{ ok: boolean, error?: string, code?: string }}
    */
   function purge(id, options = {}) {
-    if (!enabled || !ready) return { ok: false, error: '隔离区未启用' }
-    if (options.confirm !== true) return { ok: false, error: '永久删除需要二次确认：请传 confirm=true' }
-    if (!ENTRY_ID_RE.test(String(id ?? ''))) return { ok: false, error: `隔离区条目 id 不合法：${String(id)}` }
+    if (!enabled || !ready) return { ok: false, code: 'disabled', error: '隔离区未启用' }
+    if (options.confirm !== true) return { ok: false, code: 'confirm-required', error: '永久删除需要二次确认：请传 confirm=true' }
+    if (!ENTRY_ID_RE.test(String(id ?? ''))) return { ok: false, code: 'invalid-id', error: `隔离区条目 id 不合法：${String(id)}` }
     const entry = entries().find(item => item.id === id)
-    if (!entry) return { ok: false, error: `未找到隔离区条目 ${id}` }
+    if (!entry) return { ok: false, code: 'not-found', error: `未找到隔离区条目 ${id}` }
     const entryDir = join(dir, entry.id)
-    if (!isWithin(dir, entryDir)) return { ok: false, error: '隔离区条目路径异常' }
+    if (!isWithin(dir, entryDir)) return { ok: false, code: 'unsafe-path', error: '隔离区条目路径异常' }
     try {
       rmSync(entryDir, { recursive: true, force: true })
       return { ok: true }
     } catch (error) {
-      return { ok: false, error: `永久删除失败：${String(error)}` }
+      return { ok: false, code: 'delete-failed', error: `永久删除失败：${String(error)}` }
     }
   }
 

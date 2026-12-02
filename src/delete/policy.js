@@ -570,7 +570,7 @@ export function createDeletePolicy(config, options = {}) {
         })
         if (quarantineResult.quarantined.length > 0) {
           reasons.push(
-            `已移入隔离区 ${quarantineResult.quarantined.length} 项（可用 vigil_quarantine action=restore 恢复）`,
+            `已移入隔离区 ${quarantineResult.quarantined.length} 项（可在 设置 → 守夜人 → 隔离区 点「恢复」，或 vigil_quarantine action=restore 恢复）`,
           )
         }
       }

@@ -523,7 +523,7 @@ function buildReason(kind, reasons, assessment, sage) {
   }
   if (assessment?.quarantine?.quarantined?.length) {
     const ids = assessment.quarantine.quarantined.map(entry => entry.id)
-    lines.push(`可恢复：vigil_quarantine action=restore id=${ids[0]}`)
+    lines.push(`可恢复：在 设置 → 守夜人 → 隔离区 点「恢复」，或 vigil_quarantine action=restore id=${ids[0]}`)
   }
   if (assessment?.quarantine?.skipped?.length) {
     const skipped = assessment.quarantine.skipped[0]

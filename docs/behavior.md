@@ -189,7 +189,7 @@ vigil_quarantine action=expire
 vigil_quarantine action=purge id=<id> confirm=true
 ```
 
-`restore` 的目标路径若已存在，可显式使用 `force` 选项处理冲突；`purge` 会永久删除条目，必须确认。
+同样的操作也在设置页 **守夜人 → 隔离区** 提供：展开分组后会列出条目（类型、原路径、大小、隔离时间），每条都有「恢复」按钮；原路径已被占用时先提示冲突，再次点击「强制恢复」才会把现有内容改名让位，并在结果里报告新位置。`restore` 的目标路径若已存在，工具侧可显式使用 `force` 选项处理冲突；`purge` 会永久删除条目，必须确认。
 
 ## 6. 规模计量的边界
 

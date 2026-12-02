@@ -15,6 +15,7 @@ import { tempDir } from '../test-utils/temp.js'
 import { apply } from '../src/index.js'
 import { createAuditLog } from '../src/audit-log.js'
 import { createQuarantine } from '../src/delete/quarantine.js'
+import { createQuarantineRoute } from '../src/quarantine-route.js'
 import { createDeletePolicy } from '../src/delete/policy.js'
 import { createInterceptor } from '../src/sentinel/hook.js'
 import { createSelfGuard } from '../src/sentinel/guard.js'
@@ -534,6 +535,73 @@ test('quarantine round-trip through the tool surface', async () => {
     assert.equal(restored.ok, true)
     assert.equal(existsSync(bulk), true)
     assert.equal(readFileSync(join(bulk, 'f0.txt'), 'utf8'), 'x')
+  } finally {
+    home.restore()
+  }
+})
+
+test('quarantine route: real store lists, restores (with force) and purges one entry', async () => {
+  const home = isolatedHome()
+  try {
+    const { config } = resolveConfig({})
+    const quarantine = createQuarantine(config)
+    const route = createQuarantineRoute({ getQuarantine: () => quarantine })
+    const call = async body => {
+      const response = await route.fetch(new Request('http://dsh.invalid/api/dsh-vigil/quarantine', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }))
+      return { status: response.status, payload: await response.json() }
+    }
+
+    const target = join(home.root, 'recover-me.txt')
+    writeFileSync(target, 'payload')
+    const captured = quarantine.capture([{ resolvedPath: target, hasGlob: false, rootLike: false }])
+    assert.equal(captured.quarantined.length, 1)
+    const id = captured.quarantined[0].id
+    assert.equal(existsSync(target), false)
+
+    const listed = await call({ action: 'list' })
+    assert.equal(listed.status, 200)
+    const row = listed.payload.entries.find(entry => entry.id === id)
+    assert.ok(row, 'the page must be able to see the entry it is about to restore')
+    assert.equal(row.originalPath, target)
+    assert.equal(row.kind, 'file')
+    assert.equal(row.bytes, 7)
+
+    // The original path is occupied again: a plain restore refuses (409) and
+    // must not touch what is there; `force` moves it aside and reports where.
+    writeFileSync(target, 'newer content')
+    const refused = await call({ action: 'restore', id })
+    assert.equal(refused.status, 409)
+    assert.equal(refused.payload.code, 'path-occupied')
+    assert.equal(readFileSync(target, 'utf8'), 'newer content')
+    assert.equal(refused.payload.quarantine.count, 1)
+
+    const forced = await call({ action: 'restore', id, force: true })
+    assert.equal(forced.status, 200)
+    assert.equal(forced.payload.restoredTo, target)
+    assert.equal(typeof forced.payload.conflictPath, 'string')
+    assert.equal(readFileSync(target, 'utf8'), 'payload')
+    assert.equal(readFileSync(forced.payload.conflictPath, 'utf8'), 'newer content')
+    assert.equal(forced.payload.quarantine.count, 0)
+
+    // Per-entry purge: confirmation is mandatory, then the row disappears.
+    const second = join(home.root, 'purge-me.txt')
+    writeFileSync(second, 'x')
+    const recaptured = quarantine.capture([{ resolvedPath: second, hasGlob: false, rootLike: false }])
+    const secondId = recaptured.quarantined[0].id
+    const noConfirm = await call({ action: 'purge', id: secondId })
+    assert.equal(noConfirm.status, 400)
+    assert.equal(noConfirm.payload.error, 'confirm-required')
+    const purged = await call({ action: 'purge', id: secondId, confirm: true })
+    assert.equal(purged.status, 200)
+    assert.equal(purged.payload.entries.length, 0)
+
+    const missing = await call({ action: 'restore', id: 'q-does-not-exist' })
+    assert.equal(missing.status, 404)
+    assert.equal(missing.payload.code, 'not-found')
   } finally {
     home.restore()
   }

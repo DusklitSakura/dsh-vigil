@@ -408,6 +408,41 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       quarantineConfirmPurge: '再点一次，确认清空',
       quarantineDone: '已处理',
       quarantineFailed: '操作失败',
+      quarantineEntriesCount: '共 {count} 条',
+      quarantineEmpty: '隔离区为空。',
+      quarantineRefresh: '刷新',
+      quarantineLoading: '读取中…',
+      quarantineLoadFailed: '读取隔离条目失败',
+      quarantineKindFile: '文件',
+      quarantineKindDirectory: '目录',
+      quarantineRestore: '恢复',
+      quarantineRestoreBusy: '恢复中…',
+      quarantineRestoreForce: '强制恢复',
+      quarantineRestoreForceHint: '原路径已被占用：再次点击会先把现有内容改名让位，并报告新位置',
+      quarantineRestoreConflict: '原路径已被占用：{path}',
+      quarantineRestoreDone: '已恢复：{path}',
+      quarantineRestoreDoneConflict: '已恢复：{path}（原位置内容已移到 {conflictPath}）',
+      quarantineRestoreFailed: '恢复失败',
+      quarantineTruncated: '仅显示最近 {shown} 条（共 {count} 条）',
+      quarantineDisabledNote: '隔离区已关闭：已保存的条目暂不列出，重新开启后可恢复。',
+      quarantineErrDisabled: '隔离区已关闭，无法恢复。',
+      quarantineErrNotFound: '条目已不存在（可能已被恢复或清理）。',
+      quarantineErrPayloadMissing: '隔离区载荷缺失，可能已被手动删除。',
+      quarantineErrPayloadInvalid: '载荷校验失败，备份可能已被篡改。',
+      quarantineErrConflictFailed: '无法让位原路径。',
+      quarantineErrRestoreFailed: '恢复失败。',
+      quarantineErrUnavailable: '隔离区不可用。',
+      quarantineManage: '管理条目',
+      quarantineManagerTitle: '隔离区',
+      quarantineManagerSubtitle: '被拦截的删除可以在这里恢复；勾选条目后可批量恢复。',
+      quarantineSelect: '选择',
+      quarantineSelectAll: '全选全部 {count} 条',
+      quarantineSelectedCount: '已选 {count} 项',
+      quarantineRestoreSelected: '恢复选中（{count}）',
+      quarantineRestoringProgress: '恢复中 {done}/{total}…',
+      quarantineBatchRestored: '已恢复 {count} 项',
+      quarantineBatchPartial: '已恢复 {ok} 项，{failed} 项失败',
+      quarantinePage: '第 {page} / {pages} 页 · 共 {total} 条',
       noticeBlocked: '拦截了一次',
       noticeBlockedTail: '操作',
       noticeMonitor: '监控到一次本应被拦截的操作',
@@ -746,6 +781,41 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       quarantineConfirmPurge: 'Click again to confirm',
       quarantineDone: 'Done',
       quarantineFailed: 'Action failed',
+      quarantineEntriesCount: '{count} entries',
+      quarantineEmpty: 'The quarantine is empty.',
+      quarantineRefresh: 'Refresh',
+      quarantineLoading: 'Loading…',
+      quarantineLoadFailed: 'Could not load quarantined entries',
+      quarantineKindFile: 'file',
+      quarantineKindDirectory: 'dir',
+      quarantineRestore: 'Restore',
+      quarantineRestoreBusy: 'Restoring…',
+      quarantineRestoreForce: 'Restore anyway',
+      quarantineRestoreForceHint: 'The original path is occupied; clicking again moves the existing content aside and reports where it went',
+      quarantineRestoreConflict: 'The original path is occupied: {path}',
+      quarantineRestoreDone: 'Restored: {path}',
+      quarantineRestoreDoneConflict: 'Restored: {path} (existing content moved to {conflictPath})',
+      quarantineRestoreFailed: 'Restore failed',
+      quarantineTruncated: 'Showing the most recent {shown} of {count} entries',
+      quarantineDisabledNote: 'Quarantine is off: saved entries are not listed; re-enable it to restore them.',
+      quarantineErrDisabled: 'Quarantine is off; restore is unavailable.',
+      quarantineErrNotFound: 'The entry no longer exists (it may have been restored or cleaned up).',
+      quarantineErrPayloadMissing: 'The backup payload is missing; it may have been deleted manually.',
+      quarantineErrPayloadInvalid: 'The payload failed verification; the backup may have been tampered with.',
+      quarantineErrConflictFailed: 'Could not move the existing path aside.',
+      quarantineErrRestoreFailed: 'The restore could not finish.',
+      quarantineErrUnavailable: 'Quarantine is unavailable.',
+      quarantineManage: 'Manage entries',
+      quarantineManagerTitle: 'Quarantine',
+      quarantineManagerSubtitle: 'Restore blocked deletions here; select entries to restore them in bulk.',
+      quarantineSelect: 'Select',
+      quarantineSelectAll: 'Select all {count} entries',
+      quarantineSelectedCount: '{count} selected',
+      quarantineRestoreSelected: 'Restore selected ({count})',
+      quarantineRestoringProgress: 'Restoring {done}/{total}…',
+      quarantineBatchRestored: 'Restored {count} entries',
+      quarantineBatchPartial: 'Restored {ok}; {failed} failed',
+      quarantinePage: 'Page {page} of {pages} · {total} entries',
       noticeBlocked: 'Blocked a',
       noticeBlockedTail: 'call',
       noticeMonitor: 'A call that would have been blocked was recorded',
@@ -1440,6 +1510,40 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       }
     }
 
+    /** Date + time for quarantine rows: an entry can be days old. */
+    function stampOf(iso) {
+      try {
+        const date = new Date(iso)
+        if (Number.isNaN(date.getTime())) return ''
+        return date.toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+      } catch {
+        return ''
+      }
+    }
+
+    /**
+     * At most this many quarantine rows render in the settings group; a larger
+     * store is still fully listed to the agent through `vigil_quarantine`.
+     */
+    const QUARANTINE_ROW_LIMIT = 100
+    /** Entries per page in the manager dialog opened from the conversation. */
+    const QUARANTINE_PAGE_SIZE = 10
+
+    /**
+     * Stable restore failure codes → dictionary keys. A localized message keeps
+     * Host-built Chinese text out of an English UI (the Host returns codes for
+     * exactly this reason; the raw message is only shown for zh).
+     */
+    const QUARANTINE_ERROR_KEYS = {
+      disabled: 'quarantineErrDisabled',
+      'not-found': 'quarantineErrNotFound',
+      'payload-missing': 'quarantineErrPayloadMissing',
+      'payload-invalid': 'quarantineErrPayloadInvalid',
+      'conflict-failed': 'quarantineErrConflictFailed',
+      'restore-failed': 'quarantineErrRestoreFailed',
+      unsupported: 'quarantineErrUnavailable',
+    }
+
 
     /** Compact byte size for the quarantine row. */
     function formatBytes(value) {
@@ -1477,6 +1581,327 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       )
     }
 
+    /** Toggleable checkbox: native semantics without a second styling system. */
+    function CheckBox(props) {
+      const { checked, indeterminate, label, text, onChange, disabled } = props
+      return h('button', {
+        type: 'button',
+        role: 'checkbox',
+        'aria-checked': indeterminate ? 'mixed' : checked ? 'true' : 'false',
+        'aria-label': label,
+        title: label,
+        className: indeterminate
+          ? `dsh-vigil-check dsh-vigil-check-mixed${text ? ' dsh-vigil-check-wide' : ''}`
+          : `dsh-vigil-check${text ? ' dsh-vigil-check-wide' : ''}`,
+        disabled,
+        onClick: onChange,
+      },
+      h('span', { className: 'dsh-vigil-check-mark', 'aria-hidden': 'true' }, indeterminate ? '–' : checked ? '✓' : ''),
+      text ? h('span', { className: 'dsh-vigil-check-text', 'aria-hidden': 'true' }, text) : null)
+    }
+
+    /**
+     * One quarantined deletion: where it came from, an optional selection
+     * checkbox, and the restore action. `forceArmed` switches the button to the
+     * explicit second click that moves an occupying original path aside.
+     */
+    function QuarantineRow(props) {
+      const { entry, t, busy, forceArmed, disabled, onRestore, selectable, selected, onToggle, selectLabel } = props
+      const path = typeof entry?.originalPath === 'string' ? entry.originalPath : '—'
+      return h('li', { className: 'dsh-vigil-quarantine-item' },
+        selectable
+          ? h(CheckBox, {
+            checked: selected === true,
+            label: selectLabel ?? `${t('quarantineSelect')} ${path}`,
+            onChange: onToggle,
+            disabled,
+          })
+          : null,
+        h('span', { className: 'dsh-vigil-quarantine-kind' },
+          entry?.kind === 'directory' ? t('quarantineKindDirectory') : t('quarantineKindFile')),
+        h('span', { className: 'dsh-vigil-quarantine-path', title: path }, path),
+        h('span', { className: 'dsh-vigil-quarantine-size' }, formatBytes(entry?.bytes)),
+        h('span', { className: 'dsh-vigil-quarantine-time' }, stampOf(entry?.createdAt)),
+        h('button', {
+          type: 'button',
+          className: forceArmed ? 'dsh-vigil-button dsh-vigil-button-armed' : 'dsh-vigil-button',
+          disabled,
+          'aria-label': forceArmed
+            ? `${t('quarantineRestoreForce')} ${path} — ${t('quarantineRestoreForceHint')}`
+            : `${t('quarantineRestore')} ${path}`,
+          title: forceArmed ? t('quarantineRestoreForceHint') : undefined,
+          onClick: () => onRestore(entry, forceArmed === true),
+        }, busy ? t('quarantineRestoreBusy') : forceArmed ? t('quarantineRestoreForce') : t('quarantineRestore')),
+      )
+    }
+
+    /**
+     * Dedicated quarantine manager opened from the conversation audit dialog:
+     * a paged, selectable list with single and bulk restore. Each restore is the
+     * same authenticated `restore` action the settings group uses; a batch is
+     * sequential so one occupied path cannot silently overwrite another.
+     */
+    function QuarantineManagerModal(props) {
+      const { t, onClose } = props
+      const [rows, setRows] = React.useState(null)
+      const [rowsBusy, setRowsBusy] = React.useState(false)
+      const [rowsError, setRowsError] = React.useState(null)
+      const [page, setPage] = React.useState(1)
+      const [selected, setSelected] = React.useState([])
+      const [restoringId, setRestoringId] = React.useState(null)
+      const [forceId, setForceId] = React.useState(null)
+      const [batch, setBatch] = React.useState(null)
+      const [message, setMessage] = React.useState(null)
+      const batchRef = React.useRef(null)
+      batchRef.current = batch
+      // Closing mid-batch would unmount a restore loop whose summary is queued.
+      const modalRef = useModalFocus(true, () => {
+        if (batchRef.current === null) onClose()
+      })
+
+      const load = React.useCallback(async () => {
+        setRowsBusy(true)
+        setRowsError(null)
+        // A refresh invalidates an armed force row: the entries are re-read below.
+        setForceId(null)
+        try {
+          const response = await fetch(QUARANTINE_PATH, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'list' }),
+          })
+          const payload = await response.json().catch(() => null)
+          if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+          const next = Array.isArray(payload.entries) ? payload.entries : []
+          setRows(next)
+          setSelected(previous => previous.filter(id => next.some(entry => entry.id === id)))
+        } catch (error) {
+          setRowsError(error instanceof Error ? error.message : String(error))
+        } finally {
+          setRowsBusy(false)
+        }
+      }, [])
+
+      React.useEffect(() => { void load() }, [load])
+
+      // The Host lists oldest first; recovery cares about the newest entries.
+      const ordered = React.useMemo(() => (Array.isArray(rows) ? rows.slice().reverse() : []), [rows])
+      const pages = Math.max(1, Math.ceil(ordered.length / QUARANTINE_PAGE_SIZE))
+      const currentPage = Math.min(page, pages)
+      const pageRows = ordered.slice((currentPage - 1) * QUARANTINE_PAGE_SIZE, currentPage * QUARANTINE_PAGE_SIZE)
+      const allSelected = ordered.length > 0 && selected.length === ordered.length
+      const someSelected = selected.length > 0 && !allSelected
+      const busy = rowsBusy || batch !== null || restoringId !== null
+
+      const toggle = id => setSelected(previous => (previous.includes(id)
+        ? previous.filter(value => value !== id)
+        : [...previous, id]))
+      const toggleAll = () => setSelected(allSelected
+        ? []
+        : ordered.map(entry => entry.id).filter(id => typeof id === 'string'))
+
+      /** Run one restore; resolves to a plain result instead of throwing. */
+      const restoreOne = React.useCallback(async (entry, force) => {
+        const id = typeof entry?.id === 'string' ? entry.id : ''
+        if (id === '') return { ok: false, error: t('quarantineErrNotFound') }
+        let response
+        try {
+          response = await fetch(QUARANTINE_PATH, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'restore', id, force: force === true }),
+          })
+        } catch (error) {
+          return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        }
+        const payload = await response.json().catch(() => null)
+        if (response.status === 409 && payload?.code === 'path-occupied') {
+          return {
+            ok: false,
+            conflict: true,
+            id,
+            error: t('quarantineRestoreConflict').replace('{path}', String(entry?.originalPath ?? '')),
+          }
+        }
+        if (!response.ok || !payload?.ok) {
+          const key = QUARANTINE_ERROR_KEYS[payload?.code]
+          return {
+            ok: false,
+            id,
+            error: key
+              ? t(key)
+              : currentReasonLocale() === 'zh'
+                ? String(payload?.error ?? `HTTP ${response.status}`)
+                : `HTTP ${response.status}`,
+          }
+        }
+        return {
+          ok: true,
+          id,
+          restoredTo: String(payload.restoredTo ?? entry?.originalPath ?? id),
+          conflictPath: payload.conflictPath ? String(payload.conflictPath) : null,
+        }
+      }, [t])
+
+      const restoreSingle = async (entry, force) => {
+        const id = typeof entry?.id === 'string' ? entry.id : ''
+        if (id === '' || busy) return
+        setRestoringId(id)
+        setMessage(null)
+        try {
+          const result = await restoreOne(entry, force === true)
+          if (result.conflict) {
+            setForceId(id)
+            setMessage(result.error)
+            return
+          }
+          if (!result.ok) throw new Error(result.error)
+          setForceId(null)
+          setMessage(result.conflictPath
+            ? t('quarantineRestoreDoneConflict').replace('{path}', result.restoredTo).replace('{conflictPath}', result.conflictPath)
+            : t('quarantineRestoreDone').replace('{path}', result.restoredTo))
+          await load()
+          await refreshFeed()
+        } catch (error) {
+          setForceId(null)
+          setMessage(`${t('quarantineRestoreFailed')}：${error instanceof Error ? error.message : String(error)}`)
+        } finally {
+          setRestoringId(null)
+        }
+      }
+
+      const restoreSelected = async () => {
+        if (selected.length === 0 || busy) return
+        const targets = ordered.filter(entry => selected.includes(entry.id))
+        setMessage(null)
+        setBatch({ done: 0, total: targets.length })
+        let ok = 0
+        let firstError = null
+        for (let index = 0; index < targets.length; index += 1) {
+          const result = await restoreOne(targets[index], false)
+          if (result.ok) ok += 1
+          else if (!firstError) firstError = result.error
+          setBatch({ done: index + 1, total: targets.length })
+        }
+        setBatch(null)
+        setSelected([])
+        setForceId(null)
+        await load()
+        await refreshFeed()
+        const summary = ok === targets.length
+          ? t('quarantineBatchRestored').replace('{count}', String(ok))
+          : t('quarantineBatchPartial')
+            .replace('{ok}', String(ok))
+            .replace('{failed}', String(targets.length - ok))
+        setMessage(firstError ? `${summary}（${firstError}）` : summary)
+      }
+
+      const header = h('div', { className: 'dsh-vigil-modal-head' },
+        h('div', { className: 'dsh-vigil-modal-titles' },
+          h('h3', { className: 'dsh-vigil-modal-title' }, t('quarantineManagerTitle')),
+          h('p', { className: 'dsh-vigil-modal-subtitle' }, t('quarantineManagerSubtitle'))),
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-icon-button',
+          'aria-label': t('auditClose'),
+          title: t('auditClose'),
+          'data-autofocus': true,
+          disabled: batch !== null,
+          onClick: onClose,
+        }, h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true },
+          h('path', { d: 'M4 4 12 12 M12 4 4 12', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))))
+
+      const toolbar = h('div', { className: 'dsh-vigil-modal-toolbar dsh-vigil-quarantine-toolbar' },
+        h(CheckBox, {
+          checked: allSelected,
+          indeterminate: someSelected,
+          label: t('quarantineSelectAll').replace('{count}', String(ordered.length)),
+          text: t('quarantineSelectAll').replace('{count}', String(ordered.length)),
+          disabled: ordered.length === 0 || busy,
+          onChange: toggleAll,
+        }),
+        h('span', { className: 'dsh-vigil-meta' }, t('quarantineSelectedCount').replace('{count}', String(selected.length))),
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-link dsh-vigil-quarantine-refresh',
+          disabled: busy,
+          onClick: () => { void load() },
+        }, rowsBusy ? t('quarantineLoading') : t('quarantineRefresh')))
+
+      const body = rowsError
+        ? h('div', { className: 'dsh-vigil-modal-body' },
+          h('p', { className: 'dsh-vigil-row-description dsh-vigil-error' }, `${t('quarantineLoadFailed')}：${rowsError}`))
+        : rows === null
+          ? h('div', { className: 'dsh-vigil-modal-body' }, h('p', { className: 'dsh-vigil-dock-empty' }, t('quarantineLoading')))
+          : ordered.length === 0
+            ? h('div', { className: 'dsh-vigil-modal-body' }, h('p', { className: 'dsh-vigil-row-description' }, t('quarantineEmpty')))
+            : h('div', { className: 'dsh-vigil-modal-body' },
+              h('ul', { className: 'dsh-vigil-quarantine-list dsh-vigil-quarantine-list-modal' },
+                ...pageRows.map(entry => h(QuarantineRow, {
+                  key: entry.id ?? entry.originalPath ?? 'quarantine-entry',
+                  entry,
+                  t,
+                  selectable: true,
+                  selected: typeof entry.id === 'string' && selected.includes(entry.id),
+                  selectLabel: `${t('quarantineSelect')} ${String(entry.originalPath ?? '')}`,
+                  onToggle: () => toggle(entry.id),
+                  busy: restoringId === entry.id,
+                  forceArmed: forceId === entry.id,
+                  disabled: busy,
+                  onRestore: restoreSingle,
+                }))))
+
+      const pager = ordered.length === 0 ? null : h('div', { className: 'dsh-vigil-audit-pagination dsh-vigil-quarantine-pager' },
+        h('span', null, t('quarantinePage')
+          .replace('{page}', String(currentPage))
+          .replace('{pages}', String(pages))
+          .replace('{total}', String(ordered.length))),
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-link',
+          disabled: currentPage <= 1 || busy,
+          onClick: () => setPage(Math.max(1, currentPage - 1)),
+        }, t('installPrev')),
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-link',
+          disabled: currentPage >= pages || busy,
+          onClick: () => setPage(Math.min(pages, currentPage + 1)),
+        }, t('installNext')))
+
+      const footer = h('div', { className: 'dsh-vigil-modal-foot dsh-vigil-quarantine-modal-foot' },
+        message ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, message) : null,
+        batch
+          ? h('span', { className: 'dsh-vigil-meta dsh-vigil-quarantine-progress', role: 'status' },
+            t('quarantineRestoringProgress')
+              .replace('{done}', String(batch.done))
+              .replace('{total}', String(batch.total)))
+          : null,
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-button dsh-vigil-button-primary',
+          disabled: selected.length === 0 || busy,
+          onClick: () => { void restoreSelected() },
+        }, `${t('quarantineRestoreSelected').replace('{count}', String(selected.length))}`))
+
+      const dialog = h('div', {
+        className: 'dsh-vigil-modal-overlay dsh-vigil-modal-overlay-top',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-label': t('quarantineManagerTitle'),
+        ref: modalRef,
+        onMouseDown: event => {
+          // Closing mid-batch would unmount the restore loop; wait for it.
+          if (event.target === event.currentTarget && batch === null) onClose()
+        },
+      },
+      h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }),
+      h('div', { className: 'dsh-vigil-modal' }, header, toolbar, body, pager, footer))
+      return typeof createPortal === 'function' ? createPortal(dialog, document.body) : dialog
+    }
+
     /**
      * Full audit records in a separate native-looking dialog, so a long list
      * never pushes the conversation layout around. Portalled to document.body.
@@ -1494,6 +1919,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const [auditClearBusy, setAuditClearBusy] = React.useState(false)
       const [auditClearConfirm, setAuditClearConfirm] = React.useState(false)
       const [auditClearMessage, setAuditClearMessage] = React.useState(null)
+      const [managerOpen, setManagerOpen] = React.useState(false)
       const closeRef = React.useRef(null)
       const allDecisions = Array.isArray(data?.decisions) ? data.decisions : []
       // The log itself is one global hash chain; the conversation dialog only
@@ -1507,7 +1933,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const quarantine = data?.quarantine && typeof data.quarantine === 'object'
         ? data.quarantine
         : { count: 0, bytes: 0, ttlDays: 7, entries: [] }
-      const modalRef = useModalFocus(true, onClose)
+      // The manager dialog owns focus while it is open.
+      const modalRef = useModalFocus(!managerOpen, onClose)
 
       const refresh = () => {
         setRefreshing(true)
@@ -1614,6 +2041,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         auditClearMessage ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-audit-clear-message' }, auditClearMessage) : null,
         h('div', { className: 'dsh-vigil-quarantine-bar' },
           h('span', null, `${t('quarantineSummary')}：${quarantine.count} 项 · ${formatBytes(quarantine.bytes)} · ${quarantine.ttlDays} 天`),
+          h('button', { type: 'button', className: 'dsh-vigil-button', onClick: () => setManagerOpen(true) }, t('quarantineManage')),
           quarantine.count > 0
             ? h('button', { type: 'button', className: 'dsh-vigil-button', disabled: quarantineBusy, onClick: () => runQuarantine('expire') }, t('quarantineExpire'))
             : null,
@@ -1637,7 +2065,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             : (decisions.length > 0 ? t('auditEmptyFilteredButAllows') : t('auditEmptyFiltered')))
           : h('ul', { className: 'dsh-vigil-audit-list' }, visible.map(entry => h(AuditRow, { key: `${entry.ts}-${entry.tool}-${entry.reason}`, entry, t }))),
       ))
-      return typeof createPortal === 'function' ? createPortal(dialog, document.body) : dialog
+      const tree = h(React.Fragment, null,
+        dialog,
+        managerOpen
+          ? h(QuarantineManagerModal, { t, onClose: () => setManagerOpen(false) })
+          : null)
+      return typeof createPortal === 'function' ? createPortal(tree, document.body) : tree
     }
 
     /* ------------------------------------------------------------------ *
@@ -3228,7 +3661,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 
     /** Settings form groups (rendered from the shared GROUPS table). */
     function SettingsGroups(props) {
-      const { t, draft, openGroups, monitor, monitorDisabledGroups, groupHeader, onChange, feedState, notificationPermission, requestNotificationPermission, lastAlertResult, rulesBusy, rulesInfo, rulesMessage, runRulesAction, quarantineBusy, quarantineConfirm, quarantineMessage, runQuarantine, auditClearBusy, auditClearConfirm, auditClearMessage, runAuditClearAll, sageBusy, sageConfirm, sageMessage, applySageRecommended, runSageUninstall } = props
+      const { t, draft, openGroups, monitor, monitorDisabledGroups, groupHeader, onChange, feedState, notificationPermission, requestNotificationPermission, lastAlertResult, rulesBusy, rulesInfo, rulesMessage, runRulesAction, quarantineBusy, quarantineConfirm, quarantineMessage, runQuarantine, quarantineRows, quarantineRowsBusy, quarantineRowsError, quarantineRestoringId, quarantineForceId, loadQuarantineRows, restoreQuarantineEntry, auditClearBusy, auditClearConfirm, auditClearMessage, runAuditClearAll, sageBusy, sageConfirm, sageMessage, applySageRecommended, runSageUninstall } = props
       return h(React.Fragment, null, ...GROUPS.map(group => {
           const open = openGroups[group.titleKey] === true
           const monitorDisabled = monitor && monitorDisabledGroups[group.titleKey] === true
@@ -3339,21 +3772,57 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 })()
                 : null,
               group.titleKey === 'quarantineSection'
-                ? h('div', { className: 'dsh-vigil-audit-clear-row' },
-                  h('button', {
-                    type: 'button',
-                    className: 'dsh-vigil-button',
-                    disabled: quarantineBusy,
-                    onClick: () => runQuarantine('expire'),
-                  }, t('quarantineExpire')),
-                  h('button', {
-                    type: 'button',
-                    className: quarantineConfirm ? 'dsh-vigil-button dsh-vigil-button-danger' : 'dsh-vigil-button',
-                    disabled: quarantineBusy,
-                    onClick: () => runQuarantine('purge-all'),
-                  }, quarantineConfirm ? t('quarantineConfirmPurge') : t('quarantinePurge')),
-                  quarantineMessage ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, quarantineMessage) : null,
-                )
+                ? masterOff
+                  ? h('p', { className: 'dsh-vigil-row-description' }, t('quarantineDisabledNote'))
+                  : h('div', { className: 'dsh-vigil-quarantine-manage' },
+                  h('div', { className: 'dsh-vigil-quarantine-manage-head' },
+                    quarantineRows
+                      ? h('span', { className: 'dsh-vigil-meta' },
+                        t('quarantineEntriesCount').replace('{count}', String(quarantineRows.length)))
+                      : null,
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-vigil-link dsh-vigil-quarantine-refresh',
+                      disabled: quarantineRowsBusy,
+                      onClick: () => { void loadQuarantineRows() },
+                    }, quarantineRowsBusy ? t('quarantineLoading') : t('quarantineRefresh'))),
+                  quarantineRowsError
+                    ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-error' }, `${t('quarantineLoadFailed')}：${quarantineRowsError}`)
+                    : null,
+                  quarantineRows === null
+                    ? null
+                    : quarantineRows.length === 0
+                      ? h('p', { className: 'dsh-vigil-row-description' }, t('quarantineEmpty'))
+                      : h('ul', { className: 'dsh-vigil-quarantine-list' },
+                        ...quarantineRows.slice(-QUARANTINE_ROW_LIMIT).reverse().map(entry => h(QuarantineRow, {
+                          key: entry.id ?? entry.originalPath ?? 'quarantine-entry',
+                          entry,
+                          t,
+                          busy: quarantineRestoringId === entry.id,
+                          forceArmed: quarantineForceId === entry.id,
+                          disabled: quarantineRestoringId !== null || quarantineBusy,
+                          onRestore: restoreQuarantineEntry,
+                        }))),
+                  quarantineRows && quarantineRows.length > QUARANTINE_ROW_LIMIT
+                    ? h('p', { className: 'dsh-vigil-row-description' },
+                      t('quarantineTruncated')
+                        .replace('{shown}', String(QUARANTINE_ROW_LIMIT))
+                        .replace('{count}', String(quarantineRows.length)))
+                    : null,
+                  h('div', { className: 'dsh-vigil-audit-clear-row' },
+                    h('button', {
+                      type: 'button',
+                      className: 'dsh-vigil-button',
+                      disabled: quarantineBusy || quarantineRestoringId !== null,
+                      onClick: () => runQuarantine('expire'),
+                    }, t('quarantineExpire')),
+                    h('button', {
+                      type: 'button',
+                      className: quarantineConfirm ? 'dsh-vigil-button dsh-vigil-button-danger' : 'dsh-vigil-button',
+                      disabled: quarantineBusy || quarantineRestoringId !== null,
+                      onClick: () => runQuarantine('purge-all'),
+                    }, quarantineConfirm ? t('quarantineConfirmPurge') : t('quarantinePurge')),
+                    quarantineMessage ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, quarantineMessage) : null))
                 : null,
               group.titleKey === 'auditSection'
                 ? h('div', { className: 'dsh-vigil-audit-clear-row' },
@@ -3440,6 +3909,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const [quarantineBusy, setQuarantineBusy] = React.useState(false)
       const [quarantineConfirm, setQuarantineConfirm] = React.useState(false)
       const [quarantineMessage, setQuarantineMessage] = React.useState(null)
+      const [quarantineRows, setQuarantineRows] = React.useState(null)
+      const [quarantineRowsBusy, setQuarantineRowsBusy] = React.useState(false)
+      const [quarantineRowsError, setQuarantineRowsError] = React.useState(null)
+      const [quarantineRestoringId, setQuarantineRestoringId] = React.useState(null)
+      const [quarantineForceId, setQuarantineForceId] = React.useState(null)
       const [openGroups, setOpenGroups] = React.useState(loadOpenGroups)
       const [sageBusy, setSageBusy] = React.useState(false)
       const [sageConfirm, setSageConfirm] = React.useState(false)
@@ -3650,6 +4124,84 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         }
       }, [auditClearBusy, auditClearConfirm, t])
 
+      /** Read every quarantined entry; the group renders this list when open. */
+      const loadQuarantineRows = React.useCallback(async () => {
+        setQuarantineRowsBusy(true)
+        setQuarantineRowsError(null)
+        // A refresh invalidates an armed "force" row: its entry is re-read below.
+        setQuarantineForceId(null)
+        try {
+          const response = await fetch(QUARANTINE_PATH, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'list' }),
+          })
+          const payload = await response.json().catch(() => null)
+          if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+          setQuarantineRows(Array.isArray(payload.entries) ? payload.entries : [])
+        } catch (error) {
+          setQuarantineRowsError(error instanceof Error ? error.message : String(error))
+        } finally {
+          setQuarantineRowsBusy(false)
+        }
+      }, [])
+
+      /**
+       * Restore one entry. A 409 `path-occupied` answer arms the row instead of
+       * reporting a plain failure: the second click re-runs with `force`, and the
+       * Host renames the occupying path aside and reports where it went.
+       */
+      const restoreQuarantineEntry = React.useCallback(async (entry, force) => {
+        const id = typeof entry?.id === 'string' ? entry.id : ''
+        if (id === '' || quarantineRestoringId !== null) return
+        setQuarantineRestoringId(id)
+        setQuarantineMessage(null)
+        try {
+          const response = await fetch(QUARANTINE_PATH, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'restore', id, force: force === true }),
+          })
+          const payload = await response.json().catch(() => null)
+          if (Array.isArray(payload?.entries)) setQuarantineRows(payload.entries)
+          if (response.status === 409 && payload?.code === 'path-occupied') {
+            setQuarantineForceId(id)
+            setQuarantineMessage(t('quarantineRestoreConflict').replace('{path}', String(entry?.originalPath ?? '')))
+            return
+          }
+          if (!response.ok || !payload?.ok) {
+            const key = QUARANTINE_ERROR_KEYS[payload?.code]
+            throw new Error(key
+              ? t(key)
+              : currentReasonLocale() === 'zh'
+                ? String(payload?.error ?? `HTTP ${response.status}`)
+                : `HTTP ${response.status}`)
+          }
+          setQuarantineForceId(null)
+          const restoredTo = String(payload.restoredTo ?? entry?.originalPath ?? id)
+          setQuarantineMessage(payload.conflictPath
+            ? t('quarantineRestoreDoneConflict').replace('{path}', restoredTo).replace('{conflictPath}', String(payload.conflictPath))
+            : t('quarantineRestoreDone').replace('{path}', restoredTo))
+          await refreshFeed()
+        } catch (error) {
+          setQuarantineForceId(null)
+          setQuarantineMessage(`${t('quarantineRestoreFailed')}：${error instanceof Error ? error.message : String(error)}`)
+        } finally {
+          setQuarantineRestoringId(null)
+        }
+      }, [quarantineRestoringId, t])
+
+      // Load the rows when the group opens and whenever the feed reports a
+      // different count (something was quarantined or restored elsewhere).
+      const quarantineOpen = openGroups.quarantineSection === true
+      const quarantineFeedCount = feedState.data?.quarantine?.count
+      React.useEffect(() => {
+        if (!quarantineOpen || phase !== 'ready') return
+        void loadQuarantineRows()
+      }, [quarantineOpen, quarantineFeedCount, phase, loadQuarantineRows])
+
       /** Expire old entries or (two-click) purge the whole quarantine. */
       const runQuarantine = React.useCallback(async action => {
         if (quarantineBusy) return
@@ -3661,6 +4213,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         setQuarantineConfirm(false)
         setQuarantineBusy(true)
         setQuarantineMessage(null)
+        setQuarantineForceId(null)
         try {
           const response = await fetch(QUARANTINE_PATH, {
             method: 'POST',
@@ -3670,6 +4223,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           })
           const payload = await response.json().catch(() => null)
           if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+          if (Array.isArray(payload.entries)) setQuarantineRows(payload.entries)
           setQuarantineMessage(`${t('quarantineDone')}：${action === 'expire' ? `${payload.expired ?? 0}` : `${payload.removed ?? 0}`}`)
           await refreshFeed()
         } catch (error) {
@@ -4027,6 +4581,13 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           quarantineConfirm,
           quarantineMessage,
           runQuarantine,
+          quarantineRows,
+          quarantineRowsBusy,
+          quarantineRowsError,
+          quarantineRestoringId,
+          quarantineForceId,
+          loadQuarantineRows,
+          restoreQuarantineEntry,
           auditClearBusy,
           auditClearConfirm,
           auditClearMessage,
@@ -4094,7 +4655,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-board-title { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
 .dsh-vigil-board-refresh { flex: none; }
 .dsh-vigil-board-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; }
-.dsh-vigil-board-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-primary, rgba(255, 255, 255, 0.5)); }
+.dsh-vigil-board-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--dsw-alias-bg-primary, rgba(127, 127, 127, 0.12)); }
 .dsh-vigil-board-label { font-size: 11px; color: var(--dsw-alias-label-tertiary); }
 .dsh-vigil-board-value { font-size: 13px; color: var(--dsw-alias-label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-vigil-board-ok .dsh-vigil-board-value { color: var(--dsw-alias-label-success, #1a7f37); }
@@ -4191,6 +4752,35 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-modal-empty { padding: 24px 20px 32px; font-size: 13px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
 .dsh-vigil-quarantine-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 20px 10px; padding: 8px 10px; border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-layer-1); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
 .dsh-vigil-quarantine-bar .dsh-vigil-button { height: 24px; padding: 0 10px; font-size: 12px; }
+/* Quarantine manager: the recovery list keeps the settings page's flat rows. */
+.dsh-vigil-quarantine-manage { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 4px; }
+.dsh-vigil-quarantine-manage-head { display: flex; align-items: center; gap: 10px; min-height: 20px; }
+.dsh-vigil-quarantine-refresh { margin-left: auto; }
+.dsh-vigil-quarantine-list { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow-y: auto; --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2, var(--dsw-alias-border-l2)); }
+.dsh-vigil-quarantine-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; line-height: 18px; }
+.dsh-vigil-quarantine-item:last-child { border-bottom: none; }
+.dsh-vigil-quarantine-kind { flex: none; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-1); }
+.dsh-vigil-quarantine-path { flex: 1; min-width: 0; font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--dsw-alias-label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-quarantine-size, .dsh-vigil-quarantine-time { flex: none; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-variant-numeric: tabular-nums; }
+.dsh-vigil-quarantine-item .dsh-vigil-button { flex: none; height: 24px; padding: 0 10px; font-size: 12px; }
+.dsh-vigil-quarantine-manage .dsh-vigil-audit-clear-row { padding-top: 6px; }
+/* Manager dialog opened from the conversation audit strip: selection + paging. */
+.dsh-vigil-modal-overlay-top { z-index: 1300; }
+.dsh-vigil-check { flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 4px; background: transparent; color: var(--dsw-alias-label-primary-foreground, #fff); font: inherit; cursor: pointer; }
+.dsh-vigil-check-wide { width: auto; min-width: 16px; height: 20px; gap: 6px; padding: 0 8px; font-size: 12px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.dsh-vigil-check-wide[aria-checked='true'], .dsh-vigil-check-wide[aria-checked='mixed'] { color: var(--dsw-alias-label-primary-foreground, #fff); }
+.dsh-vigil-check-text { white-space: nowrap; }
+.dsh-vigil-quarantine-pager { padding: 6px 20px 0; }
+.dsh-vigil-check:hover { border-color: var(--dsw-alias-brand-primary); }
+.dsh-vigil-check[aria-checked='true'], .dsh-vigil-check[aria-checked='mixed'] { border-color: transparent; background: var(--dsw-alias-brand-primary); }
+.dsh-vigil-check:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 1px; }
+.dsh-vigil-check:disabled { opacity: 0.45; cursor: default; }
+.dsh-vigil-check-mark { font-size: 11px; line-height: 1; }
+.dsh-vigil-quarantine-toolbar { gap: 10px; padding-top: 6px; }
+.dsh-vigil-quarantine-list-modal { max-height: min(46vh, 360px); padding: 0; }
+.dsh-vigil-quarantine-modal-foot { justify-content: flex-end; gap: 12px; }
+.dsh-vigil-quarantine-modal-foot .dsh-vigil-meta { margin-right: auto; }
+.dsh-vigil-quarantine-progress { white-space: nowrap; }
 .dsh-vigil-install-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .dsh-vigil-audit-card { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
 .dsh-vigil-audit-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }

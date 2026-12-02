@@ -1618,9 +1618,106 @@ test('quarantine route: expire and confirmed purge-all answer with a fresh snaps
   assert.equal(purged.payload.removed, 1)
   assert.equal(purged.payload.quarantine.count, 0)
 
+  // One refusing / throwing entry must not abort the rest of the cleanup.
+  entries.push({ id: 'q-refused', bytes: 1, createdAt: '2026-01-04T00:00:00.000Z' })
+  entries.push({ id: 'q-throw', bytes: 2, createdAt: '2026-01-05T00:00:00.000Z' })
+  quarantine.purge = id => {
+    if (id === 'q-throw') throw new Error('boom')
+    return { ok: false, error: 'refused' }
+  }
+  const partial = await call({ action: 'purge-all', confirm: true })
+  assert.equal(partial.status, 200)
+  assert.equal(partial.payload.removed, 0)
+  assert.equal(partial.payload.failed, 2)
+
+  // A store that throws answers 500, never a half-applied success.
+  quarantine.expire = () => { throw new Error('boom') }
+  const failedExpire = await call({ action: 'expire' })
+  assert.equal(failedExpire.status, 500)
+  assert.match(failedExpire.payload.error, /boom/)
+
+  // A hostile stats() degrades to zeros while the rows still render.
+  quarantine.stats = () => { throw new Error('boom') }
+  const degraded = await call({ action: 'list' })
+  assert.equal(degraded.status, 200)
+  assert.equal(degraded.payload.quarantine.count, 0)
+  assert.equal(degraded.payload.entries.length, 2)
+
   const unavailable = createQuarantineRoute({ getQuarantine: () => null })
   const missingResponse = await unavailable.fetch(new Request('http://dsh.invalid/api/dsh-vigil/quarantine', { method: 'POST', body: '{}' }))
   assert.equal(missingResponse.status, 503)
+})
+
+test('quarantine route: list returns rows and restore maps failure codes to status', async () => {
+  const { createQuarantineRoute } = await import('../src/quarantine-route.js')
+  const entries = [
+    { id: 'q1', kind: 'file', originalPath: 'C:/a.txt', bytes: 10, createdAt: '2026-01-01T00:00:00.000Z', sha256: 'hidden', reason: 'hidden' },
+  ]
+  const quarantine = {
+    entries: () => entries,
+    stats: () => ({ count: entries.length, bytes: 10, ttlDays: 7, maxEntries: 10, dir: 'C:/q' }),
+    purge: id => (id === 'q1' ? { ok: true } : { ok: false, code: 'not-found', error: '未找到' }),
+    restore: (id, options = {}) => {
+      if (id === 'q-disabled') return { ok: false, code: 'disabled', error: '隔离区未启用' }
+      if (id === 'q-unknown') return { ok: false, error: '未知失败' }
+      if (id === 'q-missing') return { ok: false, code: 'not-found', error: '未找到隔离区条目' }
+      if (id === 'q1' && !options.force) return { ok: false, code: 'path-occupied', error: '原路径已被占用：C:/a.txt' }
+      return { ok: true, restoredTo: 'C:/a.txt', ...(options.force ? { conflictPath: 'C:/a.txt.vigil-conflict-1' } : {}) }
+    },
+  }
+  const route = createQuarantineRoute({ getQuarantine: () => quarantine })
+  const call = async body => {
+    const response = await route.fetch(new Request('http://dsh.invalid/api/dsh-vigil/quarantine', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    }))
+    return { status: response.status, payload: await response.json() }
+  }
+
+  const invalidJson = await call('not-json')
+  assert.equal(invalidJson.status, 400)
+  assert.equal(invalidJson.payload.error, 'invalid-json')
+
+  const listed = await call({ action: 'list' })
+  assert.equal(listed.status, 200)
+  assert.equal(listed.payload.ok, true)
+  assert.equal(listed.payload.entries.length, 1)
+  // The page gets identity/recovery fields only, never hashes or deny reasons.
+  assert.deepEqual(Object.keys(listed.payload.entries[0]).sort(), ['bytes', 'createdAt', 'id', 'kind', 'originalPath'])
+  assert.equal(listed.payload.quarantine.count, 1)
+
+  const missingId = await call({ action: 'restore' })
+  assert.equal(missingId.status, 400)
+  const disabled = await call({ action: 'restore', id: 'q-disabled' })
+  assert.equal(disabled.status, 409)
+  assert.equal(disabled.payload.code, 'disabled')
+  const notFound = await call({ action: 'restore', id: 'q-missing' })
+  assert.equal(notFound.status, 404)
+  assert.ok(Array.isArray(notFound.payload.entries))
+  const failed = await call({ action: 'restore', id: 'q-unknown' })
+  assert.equal(failed.status, 500)
+  assert.equal(failed.payload.code, 'failed')
+  const occupied = await call({ action: 'restore', id: 'q1' })
+  assert.equal(occupied.status, 409)
+  assert.equal(occupied.payload.code, 'path-occupied')
+  assert.equal(occupied.payload.quarantine.count, 1)
+  const forced = await call({ action: 'restore', id: 'q1', force: true })
+  assert.equal(forced.status, 200)
+  assert.equal(forced.payload.restoredTo, 'C:/a.txt')
+  assert.equal(forced.payload.conflictPath, 'C:/a.txt.vigil-conflict-1')
+
+  const noConfirm = await call({ action: 'purge', id: 'q1' })
+  assert.equal(noConfirm.status, 400)
+  assert.equal(noConfirm.payload.error, 'confirm-required')
+  const missingPurgeId = await call({ action: 'purge', confirm: true })
+  assert.equal(missingPurgeId.status, 400)
+  const unknownPurge = await call({ action: 'purge', id: 'q-missing', confirm: true })
+  assert.equal(unknownPurge.status, 404)
+  const purged = await call({ action: 'purge', id: 'q1', confirm: true })
+  assert.equal(purged.status, 200)
+  assert.equal(purged.payload.id, 'q1')
+  assert.equal(purged.payload.ok, true)
 })
 
 test('sentinel: a local plugin install is statically audited before the tool runs', async () => {
