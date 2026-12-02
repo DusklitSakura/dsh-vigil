@@ -96,6 +96,24 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       retrySave: '重试保存',
       reloadConfig: '重新读取',
       presets: '快捷预设',
+      settingsTabs: '设置分类',
+      tabEveryday: '常用',
+      tabRuntime: '运行时',
+      tabAudit: '审计',
+      tabRules: '规则与引擎',
+      tabAdvanced: '高级',
+      searchPlaceholder: '搜索设置项',
+      searchResultsTitle: '搜索结果',
+      searchResultsCount: '匹配 {count} 项',
+      searchNoResults: '没有匹配的设置项',
+      searchClear: '清除搜索',
+      stateOn: '开',
+      stateOff: '关',
+      unitDays: '天',
+      unitMinutes: '分钟',
+      summaryThreshold: '阈值 {files} 个 / {size}',
+      summaryTrust: '{names} 个名称 · {pins} 个哈希',
+      labelEnforceShort: '开启拦截',
       presetLenient: '宽松',
       presetStandard: '标准',
       presetStrict: '严格',
@@ -104,6 +122,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       deleteSection: '删除防护',
       sentinelSection: '运行时检查',
       quarantineSection: '隔离区',
+      hardGuardSection: '进程内深度防护',
+      selfSection: '自保护',
+      toolingSection: '管理工具',
+      emergencySection: '紧急停用',
       integritySection: '完整性自检',
       scanSection: '静态审计',
       labelAstEnabled: 'AST 别名分析',
@@ -203,9 +225,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       hintHigh: '用户主目录本身、当前项目根',
       labelMedium: '大容量目录',
       hintMedium: '下载、桌面、临时目录、node_modules 等',
-      labelMaxFiles: '单次/会话文件数上限',
+      labelMaxFiles: '触发拦截的文件数阈值',
       hintMaxFiles: '预计删除文件数超过该值即拦截，并列出本会话已放行的删除',
-      labelMaxBytes: '单次/会话容量上限',
+      labelMaxBytes: '触发拦截的容量阈值',
       labelProjectRoot: '把项目根按高风险处理',      labelProjectRootPath: '工作区目录',
       hintProjectRootPath: '相对删除目标与“项目根”保护的基准；留空时自动判断（宿主进程在 Harness 主目录内则不猜测）',
       labelObserveScale: '累计本会话删除规模',
@@ -233,7 +255,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       hintDestructiveData: 'SQL 删库删表、Redis/Mongo 清库、Docker/K8s/云资源删除、Terraform destroy、Git 历史销毁、批量杀进程/关机等；默认询问',
       labelQuarantineEnabled: '可逆化删除',
       labelTtl: '保留天数',
-      labelMaxEntries: '条目上限',
+      labelMaxEntries: '最多保留条目数',
+      hintMaxEntries: '隔离区最多保存多少条被拦截的删除备份；达到上限后新的删除仍会被拦截，但不再移入隔离区。它不参与删除判定，删除阈值在「删除防护」里。',
       labelIntegrityEnabled: '完整性自检',
       labelBaseline: '文件基线哈希',
       labelCanary: '金丝雀文件',
@@ -468,6 +491,24 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       retrySave: 'Retry saving',
       reloadConfig: 'Reload',
       presets: 'Presets',
+      settingsTabs: 'Settings sections',
+      tabEveryday: 'Everyday',
+      tabRuntime: 'Runtime',
+      tabAudit: 'Audit',
+      tabRules: 'Rules & engines',
+      tabAdvanced: 'Advanced',
+      searchPlaceholder: 'Search settings…',
+      searchResultsTitle: 'Search results',
+      searchResultsCount: '{count} matches',
+      searchNoResults: 'No matching settings',
+      searchClear: 'Clear search',
+      stateOn: 'On',
+      stateOff: 'Off',
+      unitDays: 'days',
+      unitMinutes: 'min',
+      summaryThreshold: 'Threshold {files} files / {size}',
+      summaryTrust: '{names} names · {pins} hashes',
+      labelEnforceShort: 'Enforce',
       presetLenient: 'Lenient',
       presetStandard: 'Standard',
       presetStrict: 'Strict',
@@ -476,6 +517,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       deleteSection: 'Deletion guard',
       sentinelSection: 'Runtime checks',
       quarantineSection: 'Quarantine',
+      hardGuardSection: 'In-process deep guard',
+      selfSection: 'Self-protection',
+      toolingSection: 'Management tools',
+      emergencySection: 'Emergency stop',
       integritySection: 'Integrity',
       scanSection: 'Static audit',
       labelAstEnabled: 'AST alias analysis',
@@ -575,9 +620,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       hintHigh: 'The home directory itself and the project root',
       labelMedium: 'Large directories',
       hintMedium: 'Downloads, Desktop, temp, node_modules, …',
-      labelMaxFiles: 'Per-call / session file limit',
+      labelMaxFiles: 'File threshold that triggers interception',
       hintMaxFiles: 'A deletion estimated above this is blocked and lists what the session already allowed',
-      labelMaxBytes: 'Per-call / session size limit',
+      labelMaxBytes: 'Size threshold that triggers interception',
       labelProjectRoot: 'Treat the project root as high risk',
       labelProjectRootPath: 'Workspace directory',
       hintProjectRootPath: 'Base for relative delete targets and the project-root guard; empty means auto-detect (the host cwd inside the Harness home is not guessed).',
@@ -606,7 +651,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       hintDestructiveData: 'SQL DROP/TRUNCATE, Redis/Mongo flush, Docker/K8s/cloud resource deletion, terraform destroy, git history rewrite, mass process kills and shutdown; asked by default',
       labelQuarantineEnabled: 'Reversible deletion',
       labelTtl: 'Retention days',
-      labelMaxEntries: 'Entry limit',
+      labelMaxEntries: 'Max entries kept',
+      hintMaxEntries: 'How many blocked-deletion backups the quarantine keeps; at the limit new deletions are still blocked but not moved here. This is not the deletion threshold — that lives under Deletion guard.',
       labelIntegrityEnabled: 'Integrity checks',
       labelBaseline: 'Shipped-file baseline',
       labelCanary: 'Canary file',
@@ -840,19 +886,26 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     const MIB = 1024 * 1024
 
     /**
-     * The form model. `path` is the nested Config path; every path must be a
-     * volatile schema leaf, otherwise the Host refuses the write.
+     * Header fields live in the page toolbar, not inside a group. They still
+     * belong to FIELD_LIST so draft read/write keeps covering every leaf.
+     */
+    const HEADER_FIELDS = [
+      { path: 'mode', type: 'switch', labelKey: 'labelEnforce', hintKey: 'hintEnforce', values: { on: 'enforce', off: 'monitor' } },
+      { path: 'locale', type: 'select', labelKey: 'labelLocale', hintKey: 'hintLocale', options: [{ value: 'auto', labelKey: 'optAuto' }, { value: 'zh', labelKey: 'optZh' }, { value: 'en', labelKey: 'optEn' }] },
+    ]
+
+    /**
+     * The form model, grouped into tabs. `path` is the nested Config path; every
+     * path must be a volatile schema leaf, otherwise the Host refuses the write.
+     * `masterPath` names the group's header switch (its `<ns>.enabled`); groups
+     * without one are edited only in the card body.
      */
     const GROUPS = [
       {
-        titleKey: 'modeSection',
-        fields: [
-          { path: 'mode', type: 'switch', labelKey: 'labelEnforce', hintKey: 'hintEnforce', values: { on: 'enforce', off: 'monitor' } },
-          { path: 'locale', type: 'select', labelKey: 'labelLocale', hintKey: 'hintLocale', options: [{ value: 'auto', labelKey: 'optAuto' }, { value: 'zh', labelKey: 'optZh' }, { value: 'en', labelKey: 'optEn' }] },
-        ],
-      },
-      {
         titleKey: 'deleteSection',
+        tab: 'everyday',
+        masterPath: 'deleteGuard.enabled',
+        summaryKey: 'summaryDelete',
         fields: [
           { path: 'deleteGuard.enabled', type: 'switch', labelKey: 'labelDeleteEnabled' },
           { path: 'deleteGuard.recursive', type: 'select', labelKey: 'labelRecursive', options: DECISION_OPTIONS },
@@ -869,7 +922,37 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         ],
       },
       {
+        titleKey: 'quarantineSection',
+        tab: 'everyday',
+        masterPath: 'quarantine.enabled',
+        summaryKey: 'summaryQuarantine',
+        fields: [
+          { path: 'quarantine.enabled', type: 'switch', labelKey: 'labelQuarantineEnabled' },
+          { path: 'quarantine.ttlDays', type: 'number', labelKey: 'labelTtl', min: 1, step: 1, unitKey: 'unitDays' },
+          { path: 'quarantine.maxEntries', type: 'number', labelKey: 'labelMaxEntries', hintKey: 'hintMaxEntries', min: 1, step: 100, unitKey: 'unitRecords' },
+        ],
+      },
+      {
+        titleKey: 'notifySection',
+        tab: 'everyday',
+        masterPath: 'notify.enabled',
+        summaryKey: 'summaryNotify',
+        fields: [
+          { path: 'notify.enabled', type: 'switch', labelKey: 'labelNotifyEnabled', hintKey: 'hintNotifyEnabled' },
+          { path: 'notify.includeAsk', type: 'switch', labelKey: 'labelNotifyAsk', hintKey: 'hintNotifyAsk' },
+          { path: 'notify.inlineApproval', type: 'switch', labelKey: 'labelInlineApproval', hintKey: 'hintInlineApproval' },
+          { path: 'notify.approvalTimeoutMs', type: 'number', labelKey: 'labelApprovalTimeout', hintKey: 'hintApprovalTimeout', min: 5, step: 5, unitKey: 'unitSeconds', factor: 1000 },
+          { path: 'notify.alert.enabled', type: 'switch', labelKey: 'labelAlertEnabled', hintKey: 'hintAlertSection' },
+          { path: 'notify.alert.sound', type: 'switch', labelKey: 'labelAlertSound' },
+          { path: 'notify.alert.windowsNotification', type: 'switch', labelKey: 'labelAlertNotification', hintKey: 'hintAlertNotification' },
+          { path: 'notify.alert.raiseWindow', type: 'switch', labelKey: 'labelAlertRaise', hintKey: 'hintAlertRaise' },
+        ],
+      },
+      {
         titleKey: 'sentinelSection',
+        tab: 'runtime',
+        masterPath: 'sentinel.enabled',
+        summaryKey: 'summarySentinel',
         fields: [
           { path: 'sentinel.enabled', type: 'switch', labelKey: 'labelSentinelEnabled' },
           { path: 'sentinel.credentialReads', type: 'select', labelKey: 'labelCredentialReads', hintKey: 'hintCredentialReads', options: DECISION_OPTIONS },
@@ -883,53 +966,23 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           { path: 'sentinel.dshPluginInstall', type: 'select', labelKey: 'labelPluginInstall', options: DECISION_OPTIONS },
           { path: 'sentinel.destructiveSystem', type: 'select', labelKey: 'labelDestructiveSystem', hintKey: 'hintDestructiveSystem', options: DECISION_OPTIONS },
           { path: 'sentinel.destructiveData', type: 'select', labelKey: 'labelDestructiveData', hintKey: 'hintDestructiveData', options: DECISION_OPTIONS },
+        ],
+      },
+      {
+        titleKey: 'hardGuardSection',
+        tab: 'runtime',
+        masterPath: null,
+        summaryKey: 'summaryHardGuard',
+        fields: [
           { path: 'sentinel.runtimeGuard', type: 'select', labelKey: 'labelRuntimeGuard', hintKey: 'hintRuntimeGuard', options: DECISION_OPTIONS },
           { path: 'sentinel.canary', type: 'select', labelKey: 'labelCanaryBait', hintKey: 'hintCanaryBait', options: DECISION_OPTIONS },
         ],
       },
       {
-        titleKey: 'quarantineSection',
-        fields: [
-          { path: 'quarantine.enabled', type: 'switch', labelKey: 'labelQuarantineEnabled' },
-          { path: 'quarantine.ttlDays', type: 'number', labelKey: 'labelTtl', min: 1, step: 1 },
-          { path: 'quarantine.maxEntries', type: 'number', labelKey: 'labelMaxEntries', min: 1, step: 100 },
-        ],
-      },
-      {
-        titleKey: 'integritySection',
-        fields: [
-          { path: 'integrity.enabled', type: 'switch', labelKey: 'labelIntegrityEnabled' },
-          { path: 'integrity.baseline', type: 'switch', labelKey: 'labelBaseline' },
-          { path: 'integrity.canary', type: 'switch', labelKey: 'labelCanary' },
-          { path: 'integrity.intervalMs', type: 'number', labelKey: 'labelInterval', min: 60000, step: 60000, unitKey: 'unitMs' },
-        ],
-      },
-      {
-        titleKey: 'scanSection',
-        fields: [
-          { path: 'scan.ast.enabled', type: 'switch', labelKey: 'labelAstEnabled', hintKey: 'hintAstEnabled' },
-          { path: 'scan.ast.level', type: 'select', labelKey: 'labelAstLevel', hintKey: 'hintAstLevel', options: [{ value: 'low', labelKey: 'optAstLow' }, { value: 'medium', labelKey: 'optAstMedium' }, { value: 'high', labelKey: 'optAstHigh' }] },
-          { path: 'scan.osv.enabled', type: 'switch', labelKey: 'labelOsvEnabled', hintKey: 'hintOsvEnabled' },
-        ],
-      },
-      {
-        titleKey: 'trustSection',
-        fields: [
-          { path: 'trust.officialPackages', type: 'list', labelKey: 'labelTrustOfficial', hintKey: 'hintTrustOfficial' },
-          { path: 'trust.pins', type: 'list', labelKey: 'labelTrustPins', hintKey: 'hintTrustPins' },
-        ],
-      },
-      {
-        titleKey: 'rulesSection',
-        fields: [
-          { path: 'rules.dir', type: 'text', labelKey: 'labelRulesDir', hintKey: 'hintRulesDir' },
-          { path: 'rules.source', type: 'text', labelKey: 'labelRulesSource', hintKey: 'hintRulesSource' },
-          { path: 'rules.autoUpdate', type: 'switch', labelKey: 'labelRulesAutoUpdate', hintKey: 'hintRulesAutoUpdate' },
-          { path: 'rules.updateIntervalMs', type: 'number', labelKey: 'labelRulesInterval', min: 3600000, step: 3600000, unitKey: 'unitHours', factor: 3600000 },
-        ],
-      },
-      {
         titleKey: 'auditSection',
+        tab: 'audit',
+        masterPath: 'auditLog.enabled',
+        summaryKey: 'summaryAudit',
         fields: [
           { path: 'auditLog.enabled', type: 'switch', labelKey: 'labelAuditEnabled' },
           { path: 'auditLog.logArguments', type: 'switch', labelKey: 'labelLogArguments', hintKey: 'hintLogArguments' },
@@ -941,20 +994,55 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         ],
       },
       {
-        titleKey: 'notifySection',
+        titleKey: 'integritySection',
+        tab: 'audit',
+        masterPath: 'integrity.enabled',
+        summaryKey: 'summaryIntegrity',
         fields: [
-          { path: 'notify.enabled', type: 'switch', labelKey: 'labelNotifyEnabled', hintKey: 'hintNotifyEnabled' },
-          { path: 'notify.includeAsk', type: 'switch', labelKey: 'labelNotifyAsk', hintKey: 'hintNotifyAsk' },
-          { path: 'notify.inlineApproval', type: 'switch', labelKey: 'labelInlineApproval', hintKey: 'hintInlineApproval' },
-          { path: 'notify.approvalTimeoutMs', type: 'number', labelKey: 'labelApprovalTimeout', hintKey: 'hintApprovalTimeout', min: 5, step: 5, unitKey: 'unitSeconds', factor: 1000 },
-          { path: 'notify.alert.enabled', type: 'switch', labelKey: 'labelAlertEnabled', hintKey: 'hintAlertSection' },
-          { path: 'notify.alert.sound', type: 'switch', labelKey: 'labelAlertSound' },
-          { path: 'notify.alert.windowsNotification', type: 'switch', labelKey: 'labelAlertNotification', hintKey: 'hintAlertNotification' },
-          { path: 'notify.alert.raiseWindow', type: 'switch', labelKey: 'labelAlertRaise', hintKey: 'hintAlertRaise' },
+          { path: 'integrity.enabled', type: 'switch', labelKey: 'labelIntegrityEnabled' },
+          { path: 'integrity.baseline', type: 'switch', labelKey: 'labelBaseline' },
+          { path: 'integrity.canary', type: 'switch', labelKey: 'labelCanary' },
+          { path: 'integrity.intervalMs', type: 'number', labelKey: 'labelInterval', min: 60000, step: 60000, unitKey: 'unitMs' },
+        ],
+      },
+      {
+        titleKey: 'rulesSection',
+        tab: 'rules',
+        masterPath: null,
+        summaryKey: 'summaryRules',
+        fields: [
+          { path: 'rules.dir', type: 'text', labelKey: 'labelRulesDir', hintKey: 'hintRulesDir' },
+          { path: 'rules.source', type: 'text', labelKey: 'labelRulesSource', hintKey: 'hintRulesSource' },
+          { path: 'rules.autoUpdate', type: 'switch', labelKey: 'labelRulesAutoUpdate', hintKey: 'hintRulesAutoUpdate' },
+          { path: 'rules.updateIntervalMs', type: 'number', labelKey: 'labelRulesInterval', min: 3600000, step: 3600000, unitKey: 'unitHours', factor: 3600000 },
+        ],
+      },
+      {
+        titleKey: 'scanSection',
+        tab: 'rules',
+        masterPath: null,
+        summaryKey: 'summaryScan',
+        fields: [
+          { path: 'scan.ast.enabled', type: 'switch', labelKey: 'labelAstEnabled', hintKey: 'hintAstEnabled' },
+          { path: 'scan.ast.level', type: 'select', labelKey: 'labelAstLevel', hintKey: 'hintAstLevel', options: [{ value: 'low', labelKey: 'optAstLow' }, { value: 'medium', labelKey: 'optAstMedium' }, { value: 'high', labelKey: 'optAstHigh' }] },
+          { path: 'scan.osv.enabled', type: 'switch', labelKey: 'labelOsvEnabled', hintKey: 'hintOsvEnabled' },
+        ],
+      },
+      {
+        titleKey: 'trustSection',
+        tab: 'rules',
+        masterPath: null,
+        summaryKey: 'summaryTrust',
+        fields: [
+          { path: 'trust.officialPackages', type: 'list', labelKey: 'labelTrustOfficial', hintKey: 'hintTrustOfficial' },
+          { path: 'trust.pins', type: 'list', labelKey: 'labelTrustPins', hintKey: 'hintTrustPins' },
         ],
       },
       {
         titleKey: 'sageSection',
+        tab: 'rules',
+        masterPath: 'sage.enabled',
+        summaryKey: 'summarySage',
         fields: [
           { path: 'sage.enabled', type: 'switch', labelKey: 'labelSageEnabled', hintKey: 'hintSageEnabled' },
           { path: 'sage.autoUpdate', type: 'switch', labelKey: 'labelSageAutoUpdate', hintKey: 'hintSageAutoUpdate' },
@@ -967,14 +1055,42 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         ],
       },
       {
-        titleKey: 'otherSection',
+        titleKey: 'selfSection',
+        tab: 'advanced',
+        masterPath: null,
+        summaryKey: 'summarySelf',
         fields: [
           { path: 'selfProtection', type: 'select', labelKey: 'labelSelfProtection', hintKey: 'hintSelfProtection', options: [{ value: 'deny', labelKey: 'optDeny' }, { value: 'ask', labelKey: 'optAsk' }] },
           { path: 'allowSelfUninstall', type: 'switch', labelKey: 'labelAllowSelfUninstall', hintKey: 'hintAllowSelfUninstall' },
+        ],
+      },
+      {
+        titleKey: 'toolingSection',
+        tab: 'advanced',
+        masterPath: 'tools.enabled',
+        summaryKey: 'summaryTools',
+        fields: [
           { path: 'tools.enabled', type: 'switch', labelKey: 'labelTools', hintKey: 'hintTools' },
+        ],
+      },
+      {
+        titleKey: 'emergencySection',
+        tab: 'advanced',
+        masterPath: 'killSwitch.enabled',
+        summaryKey: 'summaryEmergency',
+        fields: [
           { path: 'killSwitch.enabled', type: 'switch', labelKey: 'labelKillSwitch', hintKey: 'hintKillSwitch' },
         ],
       },
+    ]
+
+    /** Settings tabs, in page order. */
+    const TABS = [
+      { key: 'everyday', labelKey: 'tabEveryday' },
+      { key: 'runtime', labelKey: 'tabRuntime' },
+      { key: 'audit', labelKey: 'tabAudit' },
+      { key: 'rules', labelKey: 'tabRules' },
+      { key: 'advanced', labelKey: 'tabAdvanced' },
     ]
 
     /** Preset quick-fills; the Host no longer owns a preset concept. */
@@ -1007,10 +1123,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       { value: 'strict', labelKey: 'presetStrict' },
     ]
 
-    const FIELD_LIST = GROUPS.flatMap(group => group.fields)
+    const FIELD_LIST = [...HEADER_FIELDS, ...GROUPS.flatMap(group => group.fields)]
 
-    /** The UI-language field is rendered in the top bar, not inside a group. */
-    const LOCALE_FIELD = FIELD_LIST.find(field => field.path === 'locale')
+    /** Toolbar fields are rendered in the page header, not inside a group. */
+    const LOCALE_FIELD = HEADER_FIELDS.find(field => field.path === 'locale')
+    const MODE_FIELD = HEADER_FIELDS.find(field => field.path === 'mode')
 
     /** @param {unknown} value @param {string} path */
     function getPath(value, path) {
@@ -1522,10 +1639,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     }
 
     /**
-     * At most this many quarantine rows render in the settings group; a larger
-     * store is still fully listed to the agent through `vigil_quarantine`.
+     * The manager dialog is the one place that lists quarantine entries now.
      */
-    const QUARANTINE_ROW_LIMIT = 100
     /** Entries per page in the manager dialog opened from the conversation. */
     const QUARANTINE_PAGE_SIZE = 10
 
@@ -3617,15 +3732,49 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       }
     }
 
-    /** About group: installed version, license, runtime and state directory. */
-    function SettingsAbout({ t, open, groupHeader, version }) {
-      return h('section', {
-        className: 'dsh-vigil-group dsh-vigil-about',
-        'data-open': open ? 'true' : undefined,
-      },
-      groupHeader('about', 'aboutTitle', open),
-      open
-        ? h('div', { className: 'dsh-vigil-group-body' },
+    /** Remember the active settings tab across re-opens. */
+    const SETTINGS_TAB_KEY = 'dsh-vigil.settings.tab.v1'
+
+    /** @returns {string} */
+    function loadSettingsTab() {
+      try {
+        const raw = window.localStorage.getItem(SETTINGS_TAB_KEY)
+        if (TABS.some(tab => tab.key === raw)) return raw
+      } catch {
+        // storage disabled; fall back to the first tab
+      }
+      return TABS[0].key
+    }
+
+    function saveSettingsTab(next) {
+      try {
+        window.localStorage.setItem(SETTINGS_TAB_KEY, next)
+      } catch {
+        // storage disabled; the tab just won't survive a reload
+      }
+    }
+
+    /** Compact status row: the old status board as one wrapping strip. */
+    function SettingsStatusStrip({ t, statusBoard }) {
+      return h('div', { className: 'dsh-vigil-status-strip', role: 'region', 'aria-label': t('statusBoardTitle') },
+        h('div', { className: 'dsh-vigil-status-chips' },
+          ...statusBoard.cells.map(cell => h('span', {
+            key: cell.label,
+            className: `dsh-vigil-status-chip${cell.tone ? ` dsh-vigil-status-${cell.tone}` : ''}`,
+            title: `${cell.label}：${cell.value}`,
+          },
+          h('span', { className: 'dsh-vigil-status-label' }, cell.label),
+          h('span', { className: 'dsh-vigil-status-value' }, cell.value)))),
+        h('button', { type: 'button', className: 'dsh-vigil-link dsh-vigil-status-refresh', onClick: () => { void refreshFeed() } }, t('statusRefresh')),
+        statusBoard.foot ? h('p', { className: 'dsh-vigil-status-foot' }, statusBoard.foot) : null)
+    }
+
+    /** About card, always open at the end of the advanced tab. */
+    function SettingsAbout({ t, version }) {
+      return h('section', { className: 'dsh-vigil-card dsh-vigil-about' },
+        h('div', { className: 'dsh-vigil-card-head dsh-vigil-card-head-static' },
+          h('span', { className: 'dsh-vigil-card-title' }, t('aboutTitle'))),
+        h('div', { className: 'dsh-vigil-card-body' },
           h('div', { className: 'dsh-vigil-about-rows' },
             [
               ['aboutVersion', version ? `v${version}` : '—'],
@@ -3635,257 +3784,318 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             ].map(([labelKey, value]) => h('div', { key: labelKey, className: 'dsh-vigil-about-row' },
               h('span', { className: 'dsh-vigil-about-label' }, t(labelKey)),
               h('span', { className: 'dsh-vigil-about-value' }, value)))),
-          h('p', { className: 'dsh-vigil-row-description' }, t('aboutNoticeText')))
-        : null)
+          h('p', { className: 'dsh-vigil-row-description' }, t('aboutNoticeText'))))
     }
 
-    /** Status board at the top of the settings page. */
-    function SettingsStatusBoard({ t, statusBoard }) {
-      return h('section', { className: 'dsh-vigil-board', role: 'region', 'aria-label': t('statusBoardTitle') },
-        h('div', { className: 'dsh-vigil-board-head' },
-          h('span', { className: 'dsh-vigil-board-title' }, t('statusBoardTitle')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-vigil-button dsh-vigil-board-refresh',
-            onClick: () => { void refreshFeed() },
-          }, t('statusRefresh'))),
-        h('div', { className: 'dsh-vigil-board-grid' },
-          statusBoard.cells.map(cell => h('div', {
-            key: cell.label,
-            className: `dsh-vigil-board-cell${cell.tone ? ` dsh-vigil-board-${cell.tone}` : ''}`,
-          },
-          h('span', { className: 'dsh-vigil-board-label' }, cell.label),
-          h('span', { className: 'dsh-vigil-board-value' }, cell.value)))),
-        statusBoard.foot ? h('p', { className: 'dsh-vigil-board-foot' }, statusBoard.foot) : null)
+    /** One decision value as its menu label. */
+    function decisionLabelOf(value, t) {
+      if (value === 'deny') return t('optDeny')
+      if (value === 'ask') return t('optAsk')
+      return t('optAllow')
     }
 
-    /** Settings form groups (rendered from the shared GROUPS table). */
-    function SettingsGroups(props) {
-      const { t, draft, openGroups, monitor, monitorDisabledGroups, groupHeader, onChange, feedState, notificationPermission, requestNotificationPermission, lastAlertResult, rulesBusy, rulesInfo, rulesMessage, runRulesAction, quarantineBusy, quarantineConfirm, quarantineMessage, runQuarantine, quarantineRows, quarantineRowsBusy, quarantineRowsError, quarantineRestoringId, quarantineForceId, loadQuarantineRows, restoreQuarantineEntry, auditClearBusy, auditClearConfirm, auditClearMessage, runAuditClearAll, sageBusy, sageConfirm, sageMessage, applySageRecommended, runSageUninstall } = props
-      return h(React.Fragment, null, ...GROUPS.map(group => {
-          const open = openGroups[group.titleKey] === true
-          const monitorDisabled = monitor && monitorDisabledGroups[group.titleKey] === true
-          // The group's master switch (its `<ns>.enabled`, or the top-level
-          // `mode` switch for 运行模式) lives in the header, left of the chevron.
-          const master = group.fields.find(field => field.type === 'switch' && (field.path === 'mode' || /\.enabled$/.test(field.path)))
-          const masterOff = master ? getPath(draft, master.path) !== true : false
-          // The locale selector stays usable in monitor mode, so 运行模式 does
-          // not grey out its body just because the interception switch is off.
-          const bodyDisabled = monitorDisabled || (masterOff && group.titleKey !== 'modeSection')
-          const detailFields = (master ? group.fields.filter(field => field !== master) : group.fields)
-            .filter(field => field.path !== 'locale')
-          const hasActions = group.titleKey === 'auditSection' || group.titleKey === 'sageSection' || group.titleKey === 'quarantineSection' || group.titleKey === 'rulesSection'
-          const expandable = detailFields.length > 0 || hasActions
-          const masterNode = master
-            ? h('span', {
-              className: 'dsh-vigil-group-master',
-              title: master.hintKey ? t(master.hintKey) : undefined,
-            },
+    function onOffLabel(value, t) {
+      return value === true ? t('stateOn') : t('stateOff')
+    }
+
+    function countLines(value) {
+      return String(value ?? '').split('\n').map(line => line.trim()).filter(Boolean).length
+    }
+
+    /** One line of live state under a card title, so the card does not have to be opened. */
+    function groupSummary(group, draft, feedState, t) {
+      const data = feedState?.data ?? {}
+      switch (group.titleKey) {
+        case 'deleteSection': {
+          const files = Number(getPath(draft, 'deleteGuard.thresholds.maxFiles')) || 0
+          const mib = Number(getPath(draft, 'deleteGuard.thresholds.maxBytes')) || 0
+          return `${t('summaryThreshold').replace('{files}', String(files)).replace('{size}', formatBytes(mib * MIB))} · ${t('labelRecursive')} ${decisionLabelOf(getPath(draft, 'deleteGuard.recursive'), t)}`
+        }
+        case 'quarantineSection':
+          return `${t('statusQuarantine').replace('{count}', String(data.quarantine?.count ?? 0)).replace('{size}', formatBytes(data.quarantine?.bytes ?? 0))} · ${t('labelTtl')} ${getPath(draft, 'quarantine.ttlDays') ?? '—'}`
+        case 'notifySection':
+          return `${onOffLabel(getPath(draft, 'notify.enabled') === true, t)} · ${onOffLabel(getPath(draft, 'notify.alert.enabled') === true, t)} · ${getPath(draft, 'notify.approvalTimeoutMs') ?? '—'}${t('unitSeconds')}`
+        case 'sentinelSection': {
+          const paths = ['credentialReads', 'credentialExfil', 'postToUnknownHost', 'downloadToUnknownHost', 'dynamicRemoteCode', 'encodedCommand', 'configTamper', 'persistenceWrites', 'dshPluginInstall', 'destructiveSystem', 'destructiveData']
+          const strict = paths.filter(path => getPath(draft, `sentinel.${path}`) !== 'allow').length
+          return `${strict}/${paths.length} ${t('optAsk')}/${t('optDeny')} · ${onOffLabel(getPath(draft, 'sentinel.enabled') === true, t)}`
+        }
+        case 'hardGuardSection':
+          return `${decisionLabelOf(getPath(draft, 'sentinel.runtimeGuard'), t)} · ${decisionLabelOf(getPath(draft, 'sentinel.canary'), t)}`
+        case 'auditSection':
+          return `${t('statusAudit').replace('{count}', String(data.audit?.count ?? 0))} · ${onOffLabel(getPath(draft, 'auditLog.anchor.enabled') === true, t)}`
+        case 'integritySection': {
+          const minutes = Math.max(1, Math.round((Number(getPath(draft, 'integrity.intervalMs')) || 0) / 60000))
+          return `${onOffLabel(getPath(draft, 'integrity.enabled') === true, t)} · ${t('labelInterval')} ${minutes} ${t('unitMinutes')}`
+        }
+        case 'rulesSection':
+          return `${t('statusRules').replace('{count}', String(data.rules?.sources ?? 0))} · ${onOffLabel(getPath(draft, 'rules.autoUpdate') === true, t)}`
+        case 'scanSection': {
+          const level = getPath(draft, 'scan.ast.level')
+          const levelKey = level === 'low' ? 'optAstLow' : level === 'high' ? 'optAstHigh' : 'optAstMedium'
+          return `AST ${t(levelKey)} · OSV ${onOffLabel(getPath(draft, 'scan.osv.enabled') === true, t)}`
+        }
+        case 'trustSection':
+          return t('summaryTrust')
+            .replace('{names}', String(countLines(getPath(draft, 'trust.officialPackages'))))
+            .replace('{pins}', String(countLines(getPath(draft, 'trust.pins'))))
+        case 'sageSection':
+          return t('statusSage')
+            .replace('{state}', String(data.sage?.state ?? '?'))
+            .replace('{rules}', String(data.sage?.rules ?? 0))
+        case 'selfSection':
+          return `${t('labelSelfProtection')} ${getPath(draft, 'selfProtection') === 'ask' ? t('optAsk') : t('optDeny')} · ${t('labelAllowSelfUninstall')} ${onOffLabel(getPath(draft, 'allowSelfUninstall') === true, t)}`
+        case 'toolingSection':
+          return onOffLabel(getPath(draft, 'tools.enabled') === true, t)
+        case 'emergencySection':
+          return onOffLabel(getPath(draft, 'killSwitch.enabled') === true, t)
+        default:
+          return ''
+      }
+    }
+
+    /** One settings card: title + live summary, master switch, collapsible body. */
+    function SettingsCard(props) {
+      const { group, t, draft, open, onToggle, monitorDisabled, onChange, actions } = props
+      const master = group.masterPath ? group.fields.find(field => field.path === group.masterPath) : null
+      const masterOff = master ? getPath(draft, master.path) !== true : false
+      const bodyDisabled = monitorDisabled || (master !== null && masterOff)
+      const detailFields = group.fields.filter(field => field !== master)
+      const feed = actions.feedState?.data ?? {}
+      const extras = () => {
+        switch (group.titleKey) {
+          case 'notifySection':
+            return [
+              feed.alertWindow?.mode === 'flash'
+                ? h('p', { key: 'alert-flash', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('alertFlashNote'))
+                : null,
+              feed.alertWindow?.mode === 'unavailable'
+                ? h('p', { key: 'alert-unavailable', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('alertRaiseUnavailableNote'))
+                : null,
+              h('div', { key: 'notify-actions', className: 'dsh-vigil-card-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-vigil-button',
+                  disabled: actions.notificationPermission === 'granted',
+                  onClick: () => { void actions.requestNotificationPermission() },
+                }, t('alertGrantNotification')),
+                h('span', { className: 'dsh-vigil-meta' },
+                  `${t('alertNotificationPermission')}：${notificationPermissionLabel(actions.notificationPermission, t)}`),
+                h('span', { className: 'dsh-vigil-meta' },
+                  `${t('alertWindowCapability')}：${feed.alertWindow?.mode === 'electron'
+                    ? t('alertWindowElectron')
+                    : feed.alertWindow?.mode === 'flash'
+                      ? t('alertWindowFlash')
+                      : t('alertWindowUnavailable')}`),
+                h('span', { className: 'dsh-vigil-meta' },
+                  `${t('alertLastResult')}：${actions.lastAlertResult
+                    ? (actions.lastAlertResult.mode === 'electron'
+                      ? t('alertWindowElectron')
+                      : actions.lastAlertResult.mode === 'flash'
+                        ? t('alertWindowFlash')
+                        : t('alertWindowUnavailable'))
+                    : t('alertLastNone')}`)),
+            ].filter(Boolean)
+          case 'quarantineSection':
+            return masterOff ? [] : [
+              h('div', { key: 'quarantine-actions', className: 'dsh-vigil-card-actions' },
+                h('button', { type: 'button', className: 'dsh-vigil-button', onClick: actions.openQuarantineManager }, t('quarantineManage')),
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-vigil-button',
+                  disabled: actions.quarantineBusy,
+                  onClick: () => actions.runQuarantine('expire'),
+                }, t('quarantineExpire')),
+                h('button', {
+                  type: 'button',
+                  className: actions.quarantineConfirm ? 'dsh-vigil-button dsh-vigil-button-danger' : 'dsh-vigil-button',
+                  disabled: actions.quarantineBusy,
+                  onClick: () => actions.runQuarantine('purge-all'),
+                }, actions.quarantineConfirm ? t('quarantineConfirmPurge') : t('quarantinePurge')),
+                actions.quarantineMessage
+                  ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, actions.quarantineMessage)
+                  : null),
+            ]
+          case 'auditSection':
+            return [
+              h('div', { key: 'audit-actions', className: 'dsh-vigil-card-actions' },
+                h('button', {
+                  type: 'button',
+                  className: actions.auditClearConfirm ? 'dsh-vigil-button dsh-vigil-button-danger' : 'dsh-vigil-button',
+                  disabled: actions.auditClearBusy,
+                  onClick: actions.runAuditClearAll,
+                }, actions.auditClearBusy ? t('auditClearing') : actions.auditClearConfirm ? t('auditClearAllConfirm') : t('auditClearAll')),
+                actions.auditClearMessage
+                  ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, actions.auditClearMessage)
+                  : null),
+            ]
+          case 'rulesSection': {
+            const source = String(draft?.rules?.source ?? '')
+            const kind = rulesSourceKind(source)
+            const busy = actions.rulesBusy
+            const missing = source.trim() === ''
+            return [
+              h('div', { key: 'rules-preset', className: 'dsh-vigil-card-actions' },
+                h(SelectControl, {
+                  value: kind,
+                  t,
+                  label: t('labelRulesSourcePreset'),
+                  options: [
+                    { value: 'github', labelKey: 'rulesSourceGithub' },
+                    { value: 'jsdelivr', labelKey: 'rulesSourceJsdelivr' },
+                    { value: 'off', labelKey: 'rulesSourceOff' },
+                    { value: 'custom', labelKey: 'rulesSourceCustom' },
+                  ],
+                  onChange: next => {
+                    if (next === 'github') onChange('rules.source', GITHUB_RULES_MANIFEST)
+                    else if (next === 'jsdelivr') onChange('rules.source', JSDELIVR_RULES_MANIFEST)
+                    else if (next === 'off') onChange('rules.source', '')
+                  },
+                }),
+                h('span', { className: 'dsh-vigil-meta' },
+                  kind === 'github' ? t('hintRulesSourceGithub')
+                    : kind === 'jsdelivr' ? t('hintRulesSourceJsdelivr')
+                      : kind === 'off' ? t('hintRulesSourceOff')
+                        : t('hintRulesSourceCustom'))),
+              h('div', { key: 'rules-actions', className: 'dsh-vigil-card-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-vigil-button',
+                  disabled: busy || missing,
+                  title: missing ? t('rulesSourceMissing') : undefined,
+                  onClick: () => { void actions.runRulesAction('check') },
+                }, busy ? t('rulesChecking') : t('rulesCheck')),
+                h('button', {
+                  type: 'button',
+                  className: 'dsh-vigil-button',
+                  disabled: busy || missing,
+                  title: missing ? t('rulesSourceMissing') : undefined,
+                  onClick: () => { void actions.runRulesAction('update') },
+                }, busy ? t('rulesUpdating') : t('rulesUpdateNow')),
+                missing
+                  ? h('span', { className: 'dsh-vigil-meta' }, t('rulesSourceMissing'))
+                  : actions.rulesMessage
+                    ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, actions.rulesMessage)
+                    : actions.rulesInfo?.state
+                      ? h('span', { className: 'dsh-vigil-meta' },
+                        t('rulesCurrentVersion').replace('{version}', String(actions.rulesInfo.state.currentVersion ?? actions.rulesInfo.state.latestVersion ?? '—')))
+                      : null),
+            ]
+          }
+          case 'sageSection':
+            return [
+              h('div', { key: 'sage-actions', className: 'dsh-vigil-card-actions' },
+                h('button', { type: 'button', className: 'dsh-vigil-button', onClick: actions.applySageRecommended }, t('sageRecommended')),
+                h('button', {
+                  type: 'button',
+                  className: actions.sageConfirm ? 'dsh-vigil-button dsh-vigil-button-danger' : 'dsh-vigil-button',
+                  disabled: actions.sageBusy,
+                  onClick: actions.runSageUninstall,
+                }, actions.sageBusy ? t('sageUninstalling') : actions.sageConfirm ? t('sageUninstallConfirm') : t('sageUninstall')),
+                actions.sageMessage
+                  ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, actions.sageMessage)
+                  : null),
+            ]
+          default:
+            return []
+        }
+      }
+      const summary = groupSummary(group, draft, actions.feedState, t)
+      return h('section', {
+        key: group.titleKey,
+        className: 'dsh-vigil-card',
+        'data-open': open ? 'true' : undefined,
+      },
+      h('div', { className: 'dsh-vigil-card-head' },
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-card-toggle',
+          'aria-expanded': open ? 'true' : 'false',
+          onClick: onToggle,
+        },
+        h('span', { className: 'dsh-vigil-card-titles' },
+          h('span', { className: 'dsh-vigil-card-title' }, t(group.titleKey)),
+          summary ? h('span', { className: 'dsh-vigil-card-summary' }, summary) : null),
+        h('svg', { className: 'dsh-vigil-card-chevron', 'data-open': open ? 'true' : undefined, viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': true },
+          h('path', { d: 'M6.5 4 10.5 8 6.5 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' }))),
+        master
+          ? h('span', { className: 'dsh-vigil-card-master', title: master.hintKey ? t(master.hintKey) : undefined },
             h(Switch, {
               checked: getPath(draft, master.path) === true,
               label: t(master.labelKey),
-              // In monitor mode the group switch governs decisions that do not
-              // take effect, so it greys out with the rest of the group.
               disabled: monitorDisabled,
               onChange: next => onChange(master.path, next),
             }))
-            : null
-          return h('section', {
-            key: group.titleKey,
-            className: 'dsh-vigil-group',
-            'data-open': open ? 'true' : undefined,
-          },
-          groupHeader(group.titleKey, group.titleKey, open, masterNode, expandable),
-          open && expandable
-            ? h('div', { className: 'dsh-vigil-group-body' },
-              masterOff && group.titleKey !== 'modeSection'
-                ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-group-note' }, t('groupDisabledNote'))
-                : monitorDisabled
-                  ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-group-note' }, t('monitorGroupDisabled'))
-                  : null,
-              ...detailFields.map(field => h(FieldRow, {
-                key: field.path,
+          : null),
+      open
+        ? h('div', { className: 'dsh-vigil-card-body' },
+          masterOff
+            ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('groupDisabledNote'))
+            : monitorDisabled
+              ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('monitorGroupDisabled'))
+              : null,
+          ...detailFields.map(field => h(FieldRow, {
+            key: field.path,
+            field,
+            draft,
+            t,
+            disabled: bodyDisabled
+              || (field.path === 'notify.alert.raiseWindow' && feed.alertWindow?.mode === 'unavailable'),
+            onChange,
+          })),
+          ...extras())
+        : null)
+    }
+
+    /** Cards of the active tab. */
+    function SettingsPanels(props) {
+      return h(React.Fragment, null, ...GROUPS.filter(group => group.tab === props.tab).map(group => h(SettingsCard, {
+        key: group.titleKey,
+        group,
+        t: props.t,
+        draft: props.draft,
+        open: props.openGroups[group.titleKey] !== false,
+        onToggle: () => props.toggleGroup(group.titleKey),
+        monitorDisabled: props.monitor && props.monitorDisabledGroups[group.titleKey] === true,
+        onChange: props.onChange,
+        actions: props.actions,
+      })))
+    }
+
+    /** Flat search results across every tab, each row tagged with its section. */
+    function SettingsSearchResults(props) {
+      const { t, query, draft, onChange, monitor, monitorDisabledGroups } = props
+      const needle = query.trim().toLowerCase()
+      const hits = []
+      for (const group of GROUPS) {
+        const section = t(group.titleKey)
+        for (const field of group.fields) {
+          const text = `${section} ${t(field.labelKey)} ${field.hintKey ? t(field.hintKey) : ''} ${field.path}`.toLowerCase()
+          if (text.includes(needle)) hits.push({ group, field })
+        }
+      }
+      const visible = hits.slice(0, 40)
+      return h('section', { className: 'dsh-vigil-card dsh-vigil-search-results' },
+        h('div', { className: 'dsh-vigil-card-head dsh-vigil-card-head-static' },
+          h('span', { className: 'dsh-vigil-card-title' }, t('searchResultsTitle')),
+          h('span', { className: 'dsh-vigil-card-summary' }, hits.length > 0
+            ? t('searchResultsCount').replace('{count}', String(hits.length))
+            : t('searchNoResults'))),
+        hits.length > 0
+          ? h('div', { className: 'dsh-vigil-card-body' },
+            ...visible.map(({ group, field }) => h('div', { key: field.path, className: 'dsh-vigil-search-item' },
+              h('span', { className: 'dsh-vigil-search-tag' }, t(group.titleKey)),
+              h(FieldRow, {
                 field,
                 draft,
                 t,
-                disabled: bodyDisabled
-                  || (field.path === 'notify.alert.raiseWindow' && feedState.data?.alertWindow?.mode === 'unavailable'),
                 onChange,
-              })),
-              group.titleKey === 'notifySection' && feedState.data?.alertWindow?.mode === 'flash'
-                ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-group-note' }, t('alertFlashNote'))
-                : null,
-              group.titleKey === 'notifySection' && feedState.data?.alertWindow?.mode === 'unavailable'
-                ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-group-note' }, t('alertRaiseUnavailableNote'))
-                : null,
-              group.titleKey === 'notifySection'
-                ? h('div', { className: 'dsh-vigil-audit-clear-row' },
-                  h('button', {
-                    type: 'button',
-                    className: 'dsh-vigil-button',
-                    disabled: notificationPermission === 'granted',
-                    onClick: () => { void requestNotificationPermission() },
-                  }, t('alertGrantNotification')),
-                  h('span', { className: 'dsh-vigil-meta' },
-                    `${t('alertNotificationPermission')}：${notificationPermissionLabel(notificationPermission, t)}`),
-                  h('span', { className: 'dsh-vigil-meta' },
-                    `${t('alertWindowCapability')}：${feedState.data?.alertWindow?.mode === 'electron'
-                      ? t('alertWindowElectron')
-                      : feedState.data?.alertWindow?.mode === 'flash'
-                        ? t('alertWindowFlash')
-                        : t('alertWindowUnavailable')}`),
-                  h('span', { className: 'dsh-vigil-meta' },
-                    `${t('alertLastResult')}：${lastAlertResult
-                      ? (lastAlertResult.mode === 'electron'
-                        ? t('alertWindowElectron')
-                        : lastAlertResult.mode === 'flash'
-                          ? t('alertWindowFlash')
-                          : t('alertWindowUnavailable'))
-                      : t('alertLastNone')}`))
-                : null,
-              group.titleKey === 'rulesSection'
-                ? (() => {
-                  const source = String(draft?.rules?.source ?? '')
-                  const kind = rulesSourceKind(source)
-                  return h('div', { className: 'dsh-vigil-audit-clear-row' },
-                    h(SelectControl, {
-                      value: kind,
-                      t,
-                      label: t('labelRulesSourcePreset'),
-                      options: [
-                        { value: 'github', labelKey: 'rulesSourceGithub' },
-                        { value: 'jsdelivr', labelKey: 'rulesSourceJsdelivr' },
-                        { value: 'off', labelKey: 'rulesSourceOff' },
-                        { value: 'custom', labelKey: 'rulesSourceCustom' },
-                      ],
-                      onChange: next => {
-                        if (next === 'github') onChange('rules.source', GITHUB_RULES_MANIFEST)
-                        else if (next === 'jsdelivr') onChange('rules.source', JSDELIVR_RULES_MANIFEST)
-                        else if (next === 'off') onChange('rules.source', '')
-                      },
-                    }),
-                    h('span', { className: 'dsh-vigil-meta' },
-                      kind === 'github' ? t('hintRulesSourceGithub')
-                        : kind === 'jsdelivr' ? t('hintRulesSourceJsdelivr')
-                          : kind === 'off' ? t('hintRulesSourceOff')
-                            : t('hintRulesSourceCustom')))
-                })()
-                : null,
-              group.titleKey === 'quarantineSection'
-                ? masterOff
-                  ? h('p', { className: 'dsh-vigil-row-description' }, t('quarantineDisabledNote'))
-                  : h('div', { className: 'dsh-vigil-quarantine-manage' },
-                  h('div', { className: 'dsh-vigil-quarantine-manage-head' },
-                    quarantineRows
-                      ? h('span', { className: 'dsh-vigil-meta' },
-                        t('quarantineEntriesCount').replace('{count}', String(quarantineRows.length)))
-                      : null,
-                    h('button', {
-                      type: 'button',
-                      className: 'dsh-vigil-link dsh-vigil-quarantine-refresh',
-                      disabled: quarantineRowsBusy,
-                      onClick: () => { void loadQuarantineRows() },
-                    }, quarantineRowsBusy ? t('quarantineLoading') : t('quarantineRefresh'))),
-                  quarantineRowsError
-                    ? h('p', { className: 'dsh-vigil-row-description dsh-vigil-error' }, `${t('quarantineLoadFailed')}：${quarantineRowsError}`)
-                    : null,
-                  quarantineRows === null
-                    ? null
-                    : quarantineRows.length === 0
-                      ? h('p', { className: 'dsh-vigil-row-description' }, t('quarantineEmpty'))
-                      : h('ul', { className: 'dsh-vigil-quarantine-list' },
-                        ...quarantineRows.slice(-QUARANTINE_ROW_LIMIT).reverse().map(entry => h(QuarantineRow, {
-                          key: entry.id ?? entry.originalPath ?? 'quarantine-entry',
-                          entry,
-                          t,
-                          busy: quarantineRestoringId === entry.id,
-                          forceArmed: quarantineForceId === entry.id,
-                          disabled: quarantineRestoringId !== null || quarantineBusy,
-                          onRestore: restoreQuarantineEntry,
-                        }))),
-                  quarantineRows && quarantineRows.length > QUARANTINE_ROW_LIMIT
-                    ? h('p', { className: 'dsh-vigil-row-description' },
-                      t('quarantineTruncated')
-                        .replace('{shown}', String(QUARANTINE_ROW_LIMIT))
-                        .replace('{count}', String(quarantineRows.length)))
-                    : null,
-                  h('div', { className: 'dsh-vigil-audit-clear-row' },
-                    h('button', {
-                      type: 'button',
-                      className: 'dsh-vigil-button',
-                      disabled: quarantineBusy || quarantineRestoringId !== null,
-                      onClick: () => runQuarantine('expire'),
-                    }, t('quarantineExpire')),
-                    h('button', {
-                      type: 'button',
-                      className: quarantineConfirm ? 'dsh-vigil-button dsh-vigil-button-danger' : 'dsh-vigil-button',
-                      disabled: quarantineBusy || quarantineRestoringId !== null,
-                      onClick: () => runQuarantine('purge-all'),
-                    }, quarantineConfirm ? t('quarantineConfirmPurge') : t('quarantinePurge')),
-                    quarantineMessage ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, quarantineMessage) : null))
-                : null,
-              group.titleKey === 'auditSection'
-                ? h('div', { className: 'dsh-vigil-audit-clear-row' },
-                  h('button', {
-                    type: 'button',
-                    className: auditClearConfirm ? 'dsh-vigil-button dsh-vigil-button-danger' : 'dsh-vigil-button',
-                    disabled: auditClearBusy,
-                    onClick: runAuditClearAll,
-                  }, auditClearBusy ? t('auditClearing') : auditClearConfirm ? t('auditClearAllConfirm') : t('auditClearAll')),
-                  auditClearMessage ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, auditClearMessage) : null,
-                )
-                : null,
-              group.titleKey === 'sageSection'
-                ? h('div', { className: 'dsh-vigil-audit-clear-row' },
-                  h('button', {
-                    type: 'button',
-                    className: 'dsh-vigil-button',
-                    onClick: applySageRecommended,
-                  }, t('sageRecommended')),
-                  h('button', {
-                    type: 'button',
-                    className: sageConfirm ? 'dsh-vigil-button dsh-vigil-button-danger' : 'dsh-vigil-button',
-                    disabled: sageBusy,
-                    onClick: runSageUninstall,
-                  }, sageBusy ? t('sageUninstalling') : sageConfirm ? t('sageUninstallConfirm') : t('sageUninstall')),
-                  sageMessage ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, sageMessage) : null,
-                )
-                : null,
-              group.titleKey === 'rulesSection'
-                ? (() => {
-                  const rulesSource = getPath(draft, 'rules.source')
-                  const rulesSourceMissing = typeof rulesSource !== 'string' || rulesSource.trim() === ''
-                  return h('div', { className: 'dsh-vigil-audit-clear-row' },
-                    h('button', {
-                      type: 'button',
-                      className: 'dsh-vigil-button',
-                      disabled: rulesBusy || rulesSourceMissing,
-                      title: rulesSourceMissing ? t('rulesSourceMissing') : undefined,
-                      onClick: () => { void runRulesAction('check') },
-                    }, rulesBusy ? t('rulesChecking') : t('rulesCheck')),
-                    h('button', {
-                      type: 'button',
-                      className: 'dsh-vigil-button',
-                      disabled: rulesBusy || rulesSourceMissing,
-                      title: rulesSourceMissing ? t('rulesSourceMissing') : undefined,
-                      onClick: () => { void runRulesAction('update') },
-                    }, rulesBusy ? t('rulesUpdating') : t('rulesUpdateNow')),
-                    rulesSourceMissing
-                      ? h('span', { className: 'dsh-vigil-meta' }, t('rulesSourceMissing'))
-                      : rulesMessage
-                        ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, rulesMessage)
-                        : rulesInfo?.state
-                          ? h('span', { className: 'dsh-vigil-meta' },
-                            t('rulesCurrentVersion').replace('{version}', String(rulesInfo.state.currentVersion ?? rulesInfo.state.latestVersion ?? '—')))
-                          : null,
-                  )
-                })()
-                : null,
-            )
-            : null,
-          )
-        }))
+                disabled: monitor && monitorDisabledGroups[group.titleKey] === true,
+              }))))
+          : null)
     }
+
+    /** Settings form cards (rendered from the shared GROUPS table). */
 
     function VigilSettingsPage(props) {
       const ctx = props.__ctx
@@ -3909,12 +4119,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const [quarantineBusy, setQuarantineBusy] = React.useState(false)
       const [quarantineConfirm, setQuarantineConfirm] = React.useState(false)
       const [quarantineMessage, setQuarantineMessage] = React.useState(null)
-      const [quarantineRows, setQuarantineRows] = React.useState(null)
-      const [quarantineRowsBusy, setQuarantineRowsBusy] = React.useState(false)
-      const [quarantineRowsError, setQuarantineRowsError] = React.useState(null)
-      const [quarantineRestoringId, setQuarantineRestoringId] = React.useState(null)
-      const [quarantineForceId, setQuarantineForceId] = React.useState(null)
+      const [quarantineManagerOpen, setQuarantineManagerOpen] = React.useState(false)
       const [openGroups, setOpenGroups] = React.useState(loadOpenGroups)
+      const [tab, setTab] = React.useState(loadSettingsTab)
+      const [query, setQuery] = React.useState('')
       const [sageBusy, setSageBusy] = React.useState(false)
       const [sageConfirm, setSageConfirm] = React.useState(false)
       const [sageMessage, setSageMessage] = React.useState(null)
@@ -4124,84 +4332,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         }
       }, [auditClearBusy, auditClearConfirm, t])
 
-      /** Read every quarantined entry; the group renders this list when open. */
-      const loadQuarantineRows = React.useCallback(async () => {
-        setQuarantineRowsBusy(true)
-        setQuarantineRowsError(null)
-        // A refresh invalidates an armed "force" row: its entry is re-read below.
-        setQuarantineForceId(null)
-        try {
-          const response = await fetch(QUARANTINE_PATH, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'list' }),
-          })
-          const payload = await response.json().catch(() => null)
-          if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
-          setQuarantineRows(Array.isArray(payload.entries) ? payload.entries : [])
-        } catch (error) {
-          setQuarantineRowsError(error instanceof Error ? error.message : String(error))
-        } finally {
-          setQuarantineRowsBusy(false)
-        }
-      }, [])
-
-      /**
-       * Restore one entry. A 409 `path-occupied` answer arms the row instead of
-       * reporting a plain failure: the second click re-runs with `force`, and the
-       * Host renames the occupying path aside and reports where it went.
-       */
-      const restoreQuarantineEntry = React.useCallback(async (entry, force) => {
-        const id = typeof entry?.id === 'string' ? entry.id : ''
-        if (id === '' || quarantineRestoringId !== null) return
-        setQuarantineRestoringId(id)
-        setQuarantineMessage(null)
-        try {
-          const response = await fetch(QUARANTINE_PATH, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ action: 'restore', id, force: force === true }),
-          })
-          const payload = await response.json().catch(() => null)
-          if (Array.isArray(payload?.entries)) setQuarantineRows(payload.entries)
-          if (response.status === 409 && payload?.code === 'path-occupied') {
-            setQuarantineForceId(id)
-            setQuarantineMessage(t('quarantineRestoreConflict').replace('{path}', String(entry?.originalPath ?? '')))
-            return
-          }
-          if (!response.ok || !payload?.ok) {
-            const key = QUARANTINE_ERROR_KEYS[payload?.code]
-            throw new Error(key
-              ? t(key)
-              : currentReasonLocale() === 'zh'
-                ? String(payload?.error ?? `HTTP ${response.status}`)
-                : `HTTP ${response.status}`)
-          }
-          setQuarantineForceId(null)
-          const restoredTo = String(payload.restoredTo ?? entry?.originalPath ?? id)
-          setQuarantineMessage(payload.conflictPath
-            ? t('quarantineRestoreDoneConflict').replace('{path}', restoredTo).replace('{conflictPath}', String(payload.conflictPath))
-            : t('quarantineRestoreDone').replace('{path}', restoredTo))
-          await refreshFeed()
-        } catch (error) {
-          setQuarantineForceId(null)
-          setQuarantineMessage(`${t('quarantineRestoreFailed')}：${error instanceof Error ? error.message : String(error)}`)
-        } finally {
-          setQuarantineRestoringId(null)
-        }
-      }, [quarantineRestoringId, t])
-
-      // Load the rows when the group opens and whenever the feed reports a
-      // different count (something was quarantined or restored elsewhere).
-      const quarantineOpen = openGroups.quarantineSection === true
-      const quarantineFeedCount = feedState.data?.quarantine?.count
-      React.useEffect(() => {
-        if (!quarantineOpen || phase !== 'ready') return
-        void loadQuarantineRows()
-      }, [quarantineOpen, quarantineFeedCount, phase, loadQuarantineRows])
-
       /** Expire old entries or (two-click) purge the whole quarantine. */
       const runQuarantine = React.useCallback(async action => {
         if (quarantineBusy) return
@@ -4213,7 +4343,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         setQuarantineConfirm(false)
         setQuarantineBusy(true)
         setQuarantineMessage(null)
-        setQuarantineForceId(null)
         try {
           const response = await fetch(QUARANTINE_PATH, {
             method: 'POST',
@@ -4223,7 +4352,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           })
           const payload = await response.json().catch(() => null)
           if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
-          if (Array.isArray(payload.entries)) setQuarantineRows(payload.entries)
           setQuarantineMessage(`${t('quarantineDone')}：${action === 'expire' ? `${payload.expired ?? 0}` : `${payload.removed ?? 0}`}`)
           await refreshFeed()
         } catch (error) {
@@ -4474,37 +4602,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       }
 
       const monitor = getPath(draft, 'mode') === false
-      // In monitor mode the decision-taking groups have no effect on execution.
-      const monitorDisabledGroups = { deleteSection: true, sentinelSection: true, quarantineSection: true }
-      /** Group header row: title, optional master switch, chevron. */
-      const groupHeader = (key, titleKey, open, masterNode, collapsible = true) => h('div', { className: 'dsh-vigil-group-header' },
-        collapsible
-          ? h('button', {
-            type: 'button',
-            className: 'dsh-vigil-group-toggle',
-            'aria-expanded': open ? 'true' : 'false',
-            onClick: () => toggleGroup(key),
-          }, h('span', { className: 'dsh-vigil-group-title' }, t(titleKey)))
-          : h('span', { className: 'dsh-vigil-group-toggle dsh-vigil-group-toggle-static' },
-            h('span', { className: 'dsh-vigil-group-title' }, t(titleKey))),
-        masterNode ?? null,
-        collapsible
-          ? h('button', {
-            type: 'button',
-            className: 'dsh-vigil-group-chevron-button',
-            'aria-expanded': open ? 'true' : 'false',
-            'aria-label': open ? t('collapseGroup') : t('expandGroup'),
-            title: open ? t('collapseGroup') : t('expandGroup'),
-            onClick: () => toggleGroup(key),
-          }, h('svg', {
-            className: 'dsh-vigil-group-chevron',
-            'data-open': open ? 'true' : undefined,
-            viewBox: '0 0 16 16',
-            width: 12,
-            height: 12,
-            'aria-hidden': true,
-          }, h('path', { d: 'M6.5 4 10.5 8 6.5 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' })))
-          : null)
+      // In monitor mode the decision-taking cards have no effect on execution.
+      const monitorDisabledGroups = { deleteSection: true, sentinelSection: true, hardGuardSection: true, quarantineSection: true }
       // Diagnostics for the last approval alert (written by the dock poller).
       const lastAlertResult = (() => {
         try {
@@ -4516,6 +4615,37 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           return null
         }
       })()
+      /** Everything a card's action row needs, in one bag. */
+      const actions = {
+        feedState,
+        notificationPermission,
+        requestNotificationPermission,
+        lastAlertResult,
+        rulesBusy,
+        rulesInfo,
+        rulesMessage,
+        runRulesAction,
+        quarantineBusy,
+        quarantineConfirm,
+        quarantineMessage,
+        runQuarantine,
+        openQuarantineManager: () => setQuarantineManagerOpen(true),
+        auditClearBusy,
+        auditClearConfirm,
+        auditClearMessage,
+        runAuditClearAll,
+        sageBusy,
+        sageConfirm,
+        sageMessage,
+        applySageRecommended,
+        runSageUninstall,
+      }
+      const selectTab = next => {
+        setTab(next)
+        saveSettingsTab(next)
+      }
+      const activeTab = TABS.some(item => item.key === tab) ? tab : TABS[0].key
+      const trimmedQuery = query.trim()
       if (killSwitchActive) {
         // While the kill switch is on, replace this page's content with a
         // centered notice. Replacing (instead of overlaying the window) keeps
@@ -4533,86 +4663,109 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       }
       return h('div', { className: 'dsh-vigil-section dsh-vigil-settings-page', ref: pageRef },
         h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }),
-        h('h2', { className: 'dsh-vigil-heading' }, t('title')),
-        h('p', { className: 'dsh-vigil-intro' }, t('intro')),
-        h(SettingsStatusBoard, { t, statusBoard }),
-        h('div', { className: 'dsh-vigil-topbar' },
-          h('div', { className: 'dsh-vigil-topbar-row' },
-            h('span', { className: 'dsh-vigil-topbar-label' }, t('labelLocale')),
-            h('span', { className: 'dsh-vigil-topbar-control' },
-              h(SelectControl, {
-                value: typeof getPath(draft, 'locale') === 'string' ? getPath(draft, 'locale') : LOCALE_FIELD.options[0].value,
-                options: LOCALE_FIELD.options,
-                t,
-                label: t('labelLocale'),
-                onChange: next => onChange('locale', next),
-              }))),
-          h('div', { className: 'dsh-vigil-topbar-row' },
-            h('span', { className: 'dsh-vigil-topbar-label' }, t('presets')),
-            h('span', { className: 'dsh-vigil-topbar-control' },
-              h(SelectControl, {
-                value: 'none',
-                options: PRESET_OPTIONS,
-                t,
-                label: t('presets'),
-                onChange: next => {
-                  if (next !== 'none') applyPreset(next)
-                },
-              }))),
-        ),
+        h('div', { className: 'dsh-vigil-page-head' },
+          h('div', { className: 'dsh-vigil-page-titles' },
+            h('h2', { className: 'dsh-vigil-heading' }, t('title')),
+            h('p', { className: 'dsh-vigil-intro' }, t('intro'))),
+          h('div', { className: 'dsh-vigil-page-actions' },
+            h('span', {
+              className: saveState === 'error' ? 'dsh-vigil-error' : saveState === 'saved' ? 'dsh-vigil-ok' : 'dsh-vigil-meta',
+              role: saveState === 'error' ? 'alert' : 'status',
+            }, saveState === 'saving' ? t('autoSaving')
+              : saveState === 'error' ? `${t('autoSaveError')}：${saveError ?? ''}`
+                : saveState === 'saved' && savedAt ? `${t('autoSaved')} · ${savedAt}`
+                  : t('autoSaveIdle')),
+            saveState === 'error'
+              ? h('button', { type: 'button', className: 'dsh-vigil-button', onClick: () => { void persist(JSON.parse(JSON.stringify(draftRef.current))) } }, t('retrySave'))
+              : null,
+            h('button', { type: 'button', className: 'dsh-vigil-button', onClick: () => { void load() } }, t('reloadConfig')))),
+        h(SettingsStatusStrip, { t, statusBoard }),
+        h('div', { className: 'dsh-vigil-toolbar' },
+          h('span', { className: 'dsh-vigil-mode-control' },
+            h(Switch, {
+              checked: monitor === false,
+              label: t('labelEnforceShort'),
+              onChange: next => onChange('mode', next),
+            }),
+            h('span', { className: 'dsh-vigil-mode-label' }, t('labelEnforceShort'))),
+          h('span', { className: 'dsh-vigil-toolbar-field' },
+            h('span', { className: 'dsh-vigil-toolbar-label' }, t('presets')),
+            h(SelectControl, {
+              value: 'none',
+              options: PRESET_OPTIONS,
+              t,
+              label: t('presets'),
+              onChange: next => {
+                if (next !== 'none') applyPreset(next)
+              },
+            })),
+          h('span', { className: 'dsh-vigil-toolbar-field' },
+            h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelLocale')),
+            h(SelectControl, {
+              value: typeof getPath(draft, 'locale') === 'string' ? getPath(draft, 'locale') : LOCALE_FIELD.options[0].value,
+              options: LOCALE_FIELD.options,
+              t,
+              label: t('labelLocale'),
+              onChange: next => onChange('locale', next),
+            })),
+          h('span', { className: 'dsh-vigil-search' },
+            h('input', {
+              type: 'text',
+              className: 'dsh-vigil-input dsh-vigil-search-input',
+              placeholder: t('searchPlaceholder'),
+              value: query,
+              spellCheck: false,
+              'aria-label': t('searchPlaceholder'),
+              onChange: event => setQuery(event.target.value),
+            }),
+            query
+              ? h('button', {
+                type: 'button',
+                className: 'dsh-vigil-search-clear',
+                'aria-label': t('searchClear'),
+                title: t('searchClear'),
+                onClick: () => setQuery(''),
+              }, '×')
+              : null)),
         monitor ? h('p', { className: 'dsh-vigil-warning' }, t('labelModeNotice')) : null,
-                h(SettingsGroups, {
-          t,
-          draft,
-          openGroups,
-          monitor,
-          monitorDisabledGroups,
-          groupHeader,
-          onChange,
-          feedState,
-          notificationPermission,
-          requestNotificationPermission,
-          lastAlertResult,
-          rulesBusy,
-          rulesInfo,
-          rulesMessage,
-          runRulesAction,
-          quarantineBusy,
-          quarantineConfirm,
-          quarantineMessage,
-          runQuarantine,
-          quarantineRows,
-          quarantineRowsBusy,
-          quarantineRowsError,
-          quarantineRestoringId,
-          quarantineForceId,
-          loadQuarantineRows,
-          restoreQuarantineEntry,
-          auditClearBusy,
-          auditClearConfirm,
-          auditClearMessage,
-          runAuditClearAll,
-          sageBusy,
-          sageConfirm,
-          sageMessage,
-          applySageRecommended,
-          runSageUninstall,
-        }),
-        h(SettingsAbout, { t, open: openGroups.about === true, groupHeader, version: feedState.data?.version }),
-        h('div', { className: 'dsh-vigil-actions' },
-          h('span', {
-            className: saveState === 'error' ? 'dsh-vigil-error' : saveState === 'saved' ? 'dsh-vigil-ok' : 'dsh-vigil-meta',
-            role: saveState === 'error' ? 'alert' : 'status',
-          },
-          saveState === 'saving' ? t('autoSaving')
-            : saveState === 'error' ? `${t('autoSaveError')}：${saveError ?? ''}`
-              : saveState === 'saved' && savedAt ? `${t('autoSaved')} · ${savedAt}`
-                : t('autoSaveIdle')),
-          saveState === 'error'
-            ? h('button', { type: 'button', className: 'dsh-vigil-button', onClick: () => { void persist(JSON.parse(JSON.stringify(draftRef.current))) } }, t('retrySave'))
-            : null,
-          h('button', { type: 'button', className: 'dsh-vigil-button', onClick: () => { void load() } }, t('reloadConfig')),
-        ),
+        trimmedQuery !== ''
+          ? h(SettingsSearchResults, { t, query: trimmedQuery, draft, onChange, monitor, monitorDisabledGroups })
+          : h(React.Fragment, null,
+            h('div', { className: 'dsh-vigil-tabs', role: 'tablist', 'aria-label': t('settingsTabs') },
+              TABS.map(item => h('button', {
+                key: item.key,
+                type: 'button',
+                role: 'tab',
+                className: 'dsh-vigil-tab',
+                'data-active': item.key === activeTab ? 'true' : undefined,
+                'aria-selected': item.key === activeTab ? 'true' : 'false',
+                'data-tab-key': item.key,
+                onClick: () => selectTab(item.key),
+                onKeyDown: event => {
+                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                  event.preventDefault()
+                  const index = TABS.findIndex(candidate => candidate.key === activeTab)
+                  const next = TABS[(index + (event.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length]
+                  selectTab(next.key)
+                  event.currentTarget.parentElement?.querySelector(`[data-tab-key="${next.key}"]`)?.focus?.()
+                },
+              }, t(item.labelKey)))),
+            h('div', { className: 'dsh-vigil-cards' },
+              h(SettingsPanels, {
+                t,
+                tab: activeTab,
+                draft,
+                openGroups,
+                toggleGroup,
+                monitor,
+                monitorDisabledGroups,
+                onChange,
+                actions,
+              }),
+              activeTab === 'advanced' ? h(SettingsAbout, { t, version: feedState.data?.version }) : null)),
+        quarantineManagerOpen
+          ? h(QuarantineManagerModal, { t, onClose: () => setQuarantineManagerOpen(false) })
+          : null,
         typeof createPortal === 'function' && watermarkBox
           ? createPortal(h('img', {
             className: 'dsh-vigil-settings-watermark',
@@ -4649,6 +4802,54 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-section { display: flex; flex-direction: column; gap: 12px; max-width: 760px; color: var(--dsw-alias-label-primary); }
 .dsh-vigil-heading { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; }
 .dsh-vigil-intro { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+/* Settings page: header, compact status strip, toolbar, tabs, cards, search. */
+.dsh-vigil-page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.dsh-vigil-page-titles { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dsh-vigil-page-actions { flex: none; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.dsh-vigil-status-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-layer-1); }
+.dsh-vigil-status-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
+.dsh-vigil-status-chip { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; padding: 2px 8px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); font-size: 11px; line-height: 16px; white-space: nowrap; }
+.dsh-vigil-status-label { color: var(--dsw-alias-label-tertiary); }
+.dsh-vigil-status-value { color: var(--dsw-alias-label-primary); overflow: hidden; text-overflow: ellipsis; }
+.dsh-vigil-status-ok .dsh-vigil-status-value { color: var(--dsw-alias-label-success, #1a7f37); }
+.dsh-vigil-status-warn .dsh-vigil-status-value { color: var(--dsw-alias-state-warn-primary, #9a6700); }
+.dsh-vigil-status-bad .dsh-vigil-status-value { color: var(--dsw-alias-state-error-primary, #c93a3a); }
+.dsh-vigil-status-refresh { flex: none; }
+.dsh-vigil-status-foot { flex-basis: 100%; margin: 0; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dsh-vigil-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 2px 0 4px; }
+.dsh-vigil-mode-control { display: inline-flex; align-items: center; gap: 8px; }
+.dsh-vigil-mode-label { font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); white-space: nowrap; }
+.dsh-vigil-toolbar-field { display: inline-flex; align-items: center; gap: 8px; }
+.dsh-vigil-toolbar-label { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dsh-vigil-search { position: relative; display: inline-flex; align-items: center; margin-left: auto; }
+.dsh-vigil-search-input { width: 220px; padding-right: 26px; }
+.dsh-vigil-search-clear { position: absolute; right: 4px; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 4px; background: transparent; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+.dsh-vigil-search-clear:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-label-primary); }
+.dsh-vigil-tabs { display: flex; align-items: center; gap: 2px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); overflow-x: auto; }
+.dsh-vigil-tab { box-sizing: border-box; height: 32px; padding: 0 12px; border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 13px; line-height: 20px; cursor: pointer; white-space: nowrap; }
+.dsh-vigil-tab:hover { color: var(--dsw-alias-label-primary); }
+.dsh-vigil-tab[data-active='true'] { color: var(--dsw-alias-label-primary); border-bottom-color: var(--dsw-alias-label-primary); font-weight: 600; }
+.dsh-vigil-tab:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: -2px; }
+.dsh-vigil-cards { display: flex; flex-direction: column; gap: 10px; }
+.dsh-vigil-card { box-sizing: border-box; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-layer-1); overflow: hidden; }
+.dsh-vigil-card-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.dsh-vigil-card-head-static { cursor: default; }
+.dsh-vigil-card-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; border: none; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.dsh-vigil-card-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dsh-vigil-card-title { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.dsh-vigil-card-summary { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-card-master { flex: none; display: inline-flex; align-items: center; }
+.dsh-vigil-card-chevron { flex: none; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); transition: transform var(--ds-transition-duration, 0.15s) var(--ds-ease-in-out, ease); }
+.dsh-vigil-card-chevron[data-open='true'] { transform: rotate(90deg); }
+.dsh-vigil-card-body { display: flex; flex-direction: column; padding: 0 14px 10px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
+.dsh-vigil-card-body .dsh-vigil-row:last-child { border-bottom: none; }
+.dsh-vigil-card-note { margin: 10px 0 0; }
+.dsh-vigil-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0 4px; border-top: 0.5px solid var(--dsw-alias-border-l1); margin-top: 4px; }
+.dsh-vigil-card-actions .dsh-vigil-button { height: 28px; font-size: 12px; }
+.dsh-vigil-search-item { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
+.dsh-vigil-search-item:last-child { border-bottom: none; }
+.dsh-vigil-search-item .dsh-vigil-row { padding: 4px 0; border-bottom: none; }
+.dsh-vigil-search-tag { align-self: flex-start; padding: 0 6px; border-radius: 4px; font-size: 10px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); background: var(--dsw-alias-bg-layer-2); }
 .dsh-vigil-statusline { margin: 8px 0 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary, var(--dsw-alias-label-tertiary)); }
 .dsh-vigil-board { margin: 4px 0 16px; padding: 14px 16px; border: 1px solid var(--dsw-alias-border-secondary, rgba(128, 128, 128, 0.25)); border-radius: 12px; background: var(--dsw-alias-bg-secondary, rgba(128, 128, 128, 0.06)); }
 .dsh-vigil-board-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
