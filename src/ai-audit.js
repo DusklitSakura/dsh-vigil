@@ -15,7 +15,8 @@
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, extname, join, relative } from 'node:path'
-import { atomicWriteJson, nowIso, truncate } from './util.js'
+import { fingerprintDirectory, FINGERPRINT_SKIPPED_DIRECTORIES } from './audit/fingerprint.js'
+import { atomicWriteJson, nowIso, readJson, truncate } from './util.js'
 
 /** Authenticated browser fetch path for AI-audit actions. */
 export const AI_AUDIT_ROUTE_PATH = '/api/dsh-vigil/ai-audit'
@@ -101,7 +102,8 @@ export function collectSources(dir, limits = {}) {
       if (truncated) break
       const full = join(current, entry.name)
       if (entry.isDirectory()) {
-        if (entry.name === 'node_modules' || entry.name === '.git' || entry.name === 'dist' || entry.name === 'lib') continue
+        // Same skip list as the content fingerprint, so both describe the same tree.
+        if (FINGERPRINT_SKIPPED_DIRECTORIES.includes(entry.name)) continue
         queue.push(full)
         continue
       }
@@ -242,6 +244,7 @@ function safeFileName(value) {
  *   getLlm?: () => any,
  *   locale?: 'zh'|'en'|'auto',
  *   readMeta?: (dir: string) => { name: string, version: string },
+ *   saveCache?: (payload: object) => void,
  * }} options
  */
 export function createAiAudit(options) {
@@ -266,7 +269,18 @@ export function createAiAudit(options) {
   const deferred = []
   const aiConfig = () => config?.aiAudit ?? {}
   const enabled = () => aiConfig().enabled === true
+  /** Configured fallback language; a request may override it per call. */
   const locale = options.locale === 'en' ? 'en' : 'zh'
+  /**
+   * Resolve a request-supplied locale over the configured default. Anything
+   * other than an exact `zh`/`en` is ignored, so a bad UI value cannot produce a
+   * half-localized prompt.
+   * @param {unknown} value
+   * @returns {'zh'|'en'}
+   */
+  function pickLocale(value) {
+    return value === 'en' ? 'en' : value === 'zh' ? 'zh' : locale
+  }
 
   function pricesOf() {
     const input = Number(aiConfig()?.prices?.input) || 0
@@ -363,8 +377,13 @@ export function createAiAudit(options) {
     return { provider, model, effort }
   }
 
-  /** Estimate one scan without calling the model. */
-  function estimate(dir, limits) {
+  /**
+   * Estimate one scan without calling the model.
+   * @param {string} dir
+   * @param {{ maxFiles?: number, maxBytes?: number }} [limits]
+   * @param {unknown} [requestedLocale] UI language override for the call
+   */
+  function estimate(dir, limits, requestedLocale) {
     const sources = collectSources(dir, limits ?? aiConfig())
     const inputTokens = estimateTokens(sources.files.reduce((sum, file) => sum + file.text.length, 0)) + PROMPT_OVERHEAD_TOKENS
     const outputTokens = DEFAULT_OUTPUT_TOKENS
@@ -377,6 +396,7 @@ export function createAiAudit(options) {
       inputTokens,
       outputTokens,
       prices,
+      locale: pickLocale(requestedLocale),
       cost: estimateCost(inputTokens, outputTokens, prices),
     }
   }
@@ -435,11 +455,39 @@ export function createAiAudit(options) {
     throw new Error('llm 服务没有可用的 prepareCall/stream 方法')
   }
 
+  /** Directory holding per-plugin result files; '' when no state path exists. */
+  function resultDir() {
+    return paths?.aiAuditDir ?? (paths?.stateDir ? join(paths.stateDir, 'ai-audit') : '')
+  }
+
+  /** @param {{ name: string, version: string }} plugin @param {string} dir */
+  function resultFile(plugin, dir) {
+    return join(dir, `${safeFileName(plugin.name)}@${safeFileName(plugin.version)}.json`)
+  }
+
   function resultPath(plugin) {
-    const dir = paths?.aiAuditDir ?? (paths?.stateDir ? join(paths.stateDir, 'ai-audit') : '')
+    const dir = resultDir()
     if (dir === '') return null
     if (!ensureDirSafe(dir)) return null
-    return join(dir, `${safeFileName(plugin.name)}@${safeFileName(plugin.version)}.json`)
+    return resultFile(plugin, dir)
+  }
+
+  /**
+   * Read the full persisted result of a previous run (for a detail view). The
+   * feed only carries the bounded `detail`; this is the unbounded on-disk copy.
+   * @param {string} pluginName
+   * @param {string} version
+   * @returns {object|null}
+   */
+  function readResult(pluginName, version) {
+    try {
+      const dir = resultDir()
+      if (dir === '') return null
+      const parsed = readJson(resultFile({ name: String(pluginName ?? ''), version: String(version ?? '') }, dir))
+      return parsed && typeof parsed === 'object' ? parsed : null
+    } catch {
+      return null
+    }
   }
 
   function ensureDirSafe(dir) {
@@ -452,15 +500,82 @@ export function createAiAudit(options) {
   }
 
   /**
+   * Bounded, display-ready explanation of a model answer. The feed carries this
+   * so the settings page can expand findings without another round trip; the
+   * unbounded copy stays in the result file (`readResult`).
+   * @param {any} answer parsed answer
+   */
+  function detailOf(answer) {
+    const findings = Array.isArray(answer?.findings) ? answer.findings.slice(0, MAX_FINDINGS) : []
+    return {
+      risk: answer?.risk ?? 'low',
+      summary: answer?.summary ?? '',
+      findings: findings.map(finding => ({
+        severity: finding.severity,
+        title: finding.title,
+        file: finding.file,
+        line: finding.line,
+        why: finding.why,
+        evidence: finding.evidence,
+      })),
+      limitations: answer?.limitations ?? '',
+    }
+  }
+
+  /**
+   * Hand the complete AI result to the optional cache writer (see index.js). The
+   * payload is bound to the directory fingerprint; a missing fingerprint or a
+   * throwing callback simply skips caching.
+   * @param {{ name: string, version: string }} plugin
+   * @param {string} dir
+   * @param {any} fingerprint
+   * @param {any} answer
+   * @param {{ input: number, output: number }} tokens
+   * @param {number|null} cost
+   * @param {{ provider: string, model: string, effort: string }} route
+   * @param {string} at
+   */
+  function saveToCache(plugin, dir, fingerprint, answer, tokens, cost, route, at) {
+    if (typeof options.saveCache !== 'function') return
+    if (!fingerprint || typeof fingerprint.hash !== 'string' || fingerprint.hash === '') return
+    try {
+      const detail = detailOf(answer)
+      options.saveCache({
+        schema: 1,
+        plugin: { name: plugin.name, version: plugin.version, dir },
+        fingerprint: {
+          algorithm: typeof fingerprint.algorithm === 'string' ? fingerprint.algorithm : 'sha256',
+          hash: fingerprint.hash,
+          files: Number(fingerprint.files) || 0,
+          bytes: Number(fingerprint.bytes) || 0,
+        },
+        ai: {
+          ...detail,
+          tokens,
+          cost,
+          at,
+          model: { provider: route.provider, model: route.model, effort: route.effort },
+        },
+      })
+    } catch {
+      // the audit cache is optional and must never change the AI result
+    }
+  }
+
+  /**
    * Run one AI audit.
-   * @param {{ dir: string, reason?: string, staticSummary?: string|null }} input
+   * @param {{ dir: string, reason?: string, staticSummary?: string|null, locale?: 'zh'|'en' }} input
    */
   async function run(input) {
     if (runPromise) return runPromise
     const dir = typeof input?.dir === 'string' ? input.dir : ''
     if (dir === '' || !existsSync(dir)) throw new Error('插件目录不存在')
+    const runLocale = pickLocale(input?.locale)
     runPromise = (async () => {
       const plugin = readMeta(dir)
+      // Bind the result to the content it describes before spending a token. A
+      // fingerprint failure only disables the cache write, never the audit.
+      const fingerprint = await fingerprintDirectory(dir)
       state.status = 'running'
       state.startedAt = nowIso()
       state.error = null
@@ -469,7 +584,7 @@ export function createAiAudit(options) {
         const llm = getLlm()
         const route = await resolveRoute()
         const sources = collectSources(dir, aiConfig())
-        const prompts = buildPrompts(plugin, sources, input?.staticSummary ?? null, locale)
+        const prompts = buildPrompts(plugin, sources, input?.staticSummary ?? null, runLocale)
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), RUN_TIMEOUT_MS)
         let answer = null
@@ -481,7 +596,7 @@ export function createAiAudit(options) {
           if (!answer) {
             const retryPrompts = {
               system: prompts.system,
-              user: `${prompts.user}\n\n${locale === 'zh' ? '上一次回答不是合法 JSON。请只输出 JSON 对象。' : 'The previous answer was not valid JSON. Output the JSON object only.'}`,
+              user: `${prompts.user}\n\n${runLocale === 'zh' ? '上一次回答不是合法 JSON。请只输出 JSON 对象。' : 'The previous answer was not valid JSON. Output the JSON object only.'}`,
             }
             attempt = await streamOnce(llm, route, retryPrompts, controller.signal)
             usage = attempt.usage ?? usage
@@ -500,6 +615,8 @@ export function createAiAudit(options) {
           files: sources.files.length,
           bytes: sources.bytes,
           truncated: sources.truncated,
+          /** Content binding; null when the directory could not be fingerprinted. */
+          fingerprint: fingerprint ?? null,
           usage: usage ?? null,
           tokens,
           cost: estimateCost(tokens.input, tokens.output, pricesOf()),
@@ -518,9 +635,13 @@ export function createAiAudit(options) {
           tokens,
           cost: result.cost,
           at: result.at,
+          fingerprint: result.fingerprint,
+          /** Full explanation for the feed/settings drawer (bounded to 40). */
+          detail: detailOf(answer),
         })
         if (state.history.length > 20) state.history.shift()
         state.finishedAt = nowIso()
+        saveToCache(plugin, dir, fingerprint, answer, tokens, result.cost, route, result.at)
         try {
           audit?.record({
             kind: 'event',
@@ -574,6 +695,7 @@ export function createAiAudit(options) {
           cost: last.cost,
           at: last.at,
           durationMs: last.durationMs,
+          fingerprint: last.fingerprint ?? null,
         }
         : null,
     }
@@ -597,5 +719,5 @@ export function createAiAudit(options) {
     return deferred.splice(0, deferred.length)
   }
 
-  return { enabled, catalog, resolveRoute, estimate, run, summary, shouldAutoRun, defer, takeDeferred, isOffpeak, recent: (limit = 5) => state.history.slice(-limit) }
+  return { enabled, catalog, resolveRoute, estimate, run, readResult, summary, shouldAutoRun, defer, takeDeferred, isOffpeak, recent: (limit = 5) => state.history.slice(-limit) }
 }

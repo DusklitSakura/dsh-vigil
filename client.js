@@ -503,6 +503,16 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditAllRunning: 'AI 审计中 {done}/{total}',
       aiAuditAllDone: 'AI 审计完成：{ok} 成功 / {failed} 失败',
       aiAuditNoDir: '该插件没有可审计目录',
+      aiAuditExplainExpand: '展开 AI 说明',
+      aiAuditExplainCollapse: '收起',
+      aiAuditDetailFindings: '发现',
+      aiAuditDetailWhy: '为什么',
+      aiAuditDetailEvidence: '证据',
+      aiAuditDetailLimitations: '局限',
+      aiAuditDetailTokens: '{tokens} tokens',
+      aiAuditAiPrefix: 'AI',
+      auditCacheHit: '缓存复用',
+      auditCacheHitHint: '内容未变化，复用已签名的审计结论',
       installLater: '稍后处理',
       installNoFindings: '无命中',
       installFindingsCount: '命中详情',
@@ -989,6 +999,16 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditAllRunning: 'AI auditing {done}/{total}',
       aiAuditAllDone: 'AI audit done: {ok} succeeded / {failed} failed',
       aiAuditNoDir: 'This plugin has no audit directory',
+      aiAuditExplainExpand: 'Show AI explanation',
+      aiAuditExplainCollapse: 'Hide',
+      aiAuditDetailFindings: 'Findings',
+      aiAuditDetailWhy: 'Why',
+      aiAuditDetailEvidence: 'Evidence',
+      aiAuditDetailLimitations: 'Limitations',
+      aiAuditDetailTokens: '{tokens} tokens',
+      aiAuditAiPrefix: 'AI',
+      auditCacheHit: 'Cache reused',
+      auditCacheHitHint: 'Content unchanged; reusing the signed audit verdict',
       installLater: 'Later',
       installNoFindings: 'No findings',
       installFindingsCount: 'Findings',
@@ -3520,6 +3540,35 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       return 'en'
     }
 
+    /**
+     * Active interface language of the running GUI.
+     *
+     * The dictionaries this file registers are served by the same
+     * `ctx.locale` runtime that `t` binds through (see
+     * `@deepseek-ai/dsh-client-locale`: `LocaleRuntime.getLocale().active`), so
+     * that snapshot is the authoritative UI language. The Host preference can
+     * differ from `navigator.language`, and the plugin's own `locale` config
+     * field only localizes Host-built reasons/cards — neither is the UI
+     * language. Only `zh` and `en` dictionaries are registered, so every other
+     * active language reads English and gets English AI copy too.
+     * @returns {'zh'|'en'}
+     */
+    let localeRuntime = null
+    function currentUiLocale() {
+      try {
+        const snapshot = typeof localeRuntime?.getLocale === 'function'
+          ? localeRuntime.getLocale()
+          : localeRuntime?.getSnapshot?.()
+        const active = typeof snapshot?.active === 'string' ? snapshot.active : ''
+        if (active !== '') return /^zh([-_]|$)/i.test(active) ? 'zh' : 'en'
+      } catch {
+        // fall through to the browser hint, matching the runtime's provisional
+        // browser-derived selection
+      }
+      if (typeof navigator !== 'undefined' && /^zh/i.test(navigator.language || '')) return 'zh'
+      return 'en'
+    }
+
     function cleanReason(reason) {
       if (typeof reason !== 'string') return ''
       const cleaned = reason
@@ -3552,6 +3601,13 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       if (severity === 'review') return t('sevReview')
       if (severity === 'notice') return t('sevNotice')
       return t('sevInfo')
+    }
+
+    /** Badge kind for one finding severity (blocker/review, everything else calm). */
+    function severityKind(severity) {
+      if (severity === 'blocker') return 'deny'
+      if (severity === 'review') return 'ask'
+      return 'allow'
     }
 
     /**
@@ -3714,6 +3770,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const aiDir = typeof audit?.dir === 'string' ? audit.dir : ''
       const canAiAudit = typeof onAiAudit === 'function'
       const [open, setOpen] = React.useState(false)
+      // The AI explanation expands independently of the static finding details.
+      const [aiOpen, setAiOpen] = React.useState(false)
       // Only the two most telling titles preview in the collapsed card; the
       // full, paged list stays inside InstallAuditDetails.
       const previews = (Array.isArray(audit?.top) ? audit.top : [])
@@ -3727,11 +3785,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const blockers = audit?.blockers ?? 0
       const review = audit?.review ?? 0
       const unscanned = Boolean(audit?.unscanned)
-      const grade = blockers > 0
-        ? { key: 'gradeHigh', kind: 'deny' }
-        : review > 0 ? { key: 'gradeSuspicious', kind: 'ask' } : { key: 'gradeSafe', kind: 'allow' }
-      const gradeText = unscanned ? t('installUnscanned') : t(grade.key)
-      const metaText = [reason, audit?.at ? formatWhen(audit.at) : null].filter(Boolean).join(' · ')
       const ai = audit?.ai
       const aiRiskKind = ai?.risk === 'high' ? 'deny' : ai?.risk === 'medium' ? 'ask' : 'allow'
       const aiRiskText = ai ? aiAuditRiskLabel(ai.risk, t) : ''
@@ -3742,9 +3795,53 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           .replace('{count}', String(ai.findings ?? 0))
           .replace('{cost}', aiCost)
         : ''
+      // Full explanation lives in ai.detail; `ai.summary` is the legacy
+      // one-line fallback for records that predate the detail payload.
+      const aiDetail = ai?.detail && typeof ai.detail === 'object' ? ai.detail : null
+      const aiSummaryText = typeof aiDetail?.summary === 'string' && aiDetail.summary !== ''
+        ? aiDetail.summary
+        : (typeof ai?.summary === 'string' ? ai.summary : '')
+      const aiFindings = Array.isArray(aiDetail?.findings)
+        ? aiDetail.findings.filter(finding => finding && typeof finding === 'object')
+        : []
+      const aiLimitations = typeof aiDetail?.limitations === 'string' ? aiDetail.limitations : ''
+      const aiFingerprint = ai?.fingerprint ?? audit?.fingerprint
+      const aiHash = typeof aiFingerprint === 'string'
+        ? aiFingerprint
+        : typeof aiFingerprint?.hash === 'string' ? aiFingerprint.hash : ''
+      const aiTokens = (() => {
+        const raw = ai?.tokens
+        if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+        if (typeof raw === 'string' && /^\d+$/.test(raw)) return Number(raw)
+        if (raw && typeof raw === 'object') {
+          const total = (Number(raw.input) || 0) + (Number(raw.output) || 0)
+          return total > 0 ? total : null
+        }
+        return null
+      })()
+      const aiModelText = typeof ai?.model === 'string'
+        ? ai.model
+        : ai?.model && typeof ai.model === 'object'
+          ? [ai.model.provider, ai.model.model].filter(value => typeof value === 'string' && value !== '').join(' / ')
+          : ''
+      // Only fields the Host actually sends show up; their absence is normal.
+      const aiMetaParts = []
+      if (aiTokens != null) aiMetaParts.push(t('aiAuditDetailTokens').replace('{tokens}', String(aiTokens)))
+      if (ai?.cost != null) aiMetaParts.push(`¥${Number(ai.cost).toFixed(4)}`)
+      if (typeof ai?.at === 'string' && ai.at !== '') aiMetaParts.push(formatWhen(ai.at))
+      if (aiModelText !== '') aiMetaParts.push(aiModelText)
+      const staticGrade = blockers > 0
+        ? { key: 'gradeHigh', kind: 'deny' }
+        : review > 0 ? { key: 'gradeSuspicious', kind: 'ask' } : { key: 'gradeSafe', kind: 'allow' }
+      // AI outranks the static count on the badge (the semantic verdict is the
+      // more telling signal); the static blocker/review counts stay below it.
+      const cardGrade = unscanned && !ai ? 'unscanned' : ai ? aiRiskKind : staticGrade.kind
+      const gradeText = unscanned && !ai ? t('installUnscanned') : ai ? aiRiskText : t(staticGrade.key)
+      const gradeTitle = ai ? `${t('aiAuditAiPrefix')} ${aiRiskText}` : gradeText
+      const metaText = [reason, audit?.at ? formatWhen(audit.at) : null].filter(Boolean).join(' · ')
       return h('li', {
         className: 'dsh-vigil-audit-card',
-        'data-grade': unscanned ? 'unscanned' : grade.kind,
+        'data-grade': cardGrade,
         'data-open': open ? 'true' : undefined,
       },
       h('div', { className: 'dsh-vigil-audit-card-head' },
@@ -3756,13 +3853,21 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             }, audit?.name ?? ''),
             audit?.version
               ? h('span', { className: 'dsh-vigil-audit-version' }, `v${audit.version}`)
+              : null,
+            audit?.cacheHit === true
+              ? h('span', {
+                className: 'dsh-vigil-audit-cache',
+                title: t('auditCacheHitHint'),
+                role: 'status',
+              }, t('auditCacheHit'))
               : null),
           h('span', { className: 'dsh-vigil-audit-card-meta', title: metaText }, metaText)),
         h('span', {
           className: 'dsh-vigil-audit-grade',
-          'data-kind': unscanned ? 'unscanned' : grade.kind,
-          title: gradeText,
+          'data-kind': cardGrade,
+          title: gradeTitle,
         },
+        ai ? h('span', { className: 'dsh-vigil-audit-grade-ai' }, t('aiAuditAiPrefix')) : null,
         h('span', { className: 'dsh-vigil-audit-grade-dot', 'aria-hidden': true }),
         gradeText)),
       blockers > 0 || review > 0 || previews.length > 0
@@ -3788,6 +3893,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         ? h('div', {
           className: 'dsh-vigil-audit-ai',
           'data-risk': aiRiskKind,
+          'data-expanded': aiOpen ? 'true' : undefined,
           title: aiLine,
         },
         h('div', { className: 'dsh-vigil-audit-ai-head' },
@@ -3796,9 +3902,61 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           h('span', { className: 'dsh-vigil-audit-ai-meta' },
             t('aiAuditRowFindings')
               .replace('{count}', String(ai.findings ?? 0))
-              .replace('{cost}', aiCost))),
-        ai.summary
-          ? h('div', { className: 'dsh-vigil-audit-ai-summary' }, ai.summary)
+              .replace('{cost}', aiCost)),
+          h('button', {
+            type: 'button',
+            className: 'dsh-vigil-link dsh-vigil-audit-ai-toggle',
+            'aria-expanded': aiOpen ? 'true' : 'false',
+            onClick: () => setAiOpen(previous => !previous),
+          }, aiOpen ? t('aiAuditExplainCollapse') : t('aiAuditExplainExpand'))),
+        aiSummaryText
+          ? h('div', { className: 'dsh-vigil-audit-ai-summary' }, aiSummaryText)
+          : null,
+        aiOpen
+          ? h('div', { className: 'dsh-vigil-audit-ai-detail' },
+            aiFindings.length > 0
+              ? h('div', { className: 'dsh-vigil-audit-ai-detail-section' },
+                h('div', { className: 'dsh-vigil-audit-ai-detail-label' }, t('aiAuditDetailFindings')),
+                h('ul', { className: 'dsh-vigil-audit-ai-finding-list' }, aiFindings.map((finding, index) => {
+                  const location = typeof finding.file === 'string' && finding.file !== ''
+                    ? `${finding.file}${Number.isInteger(finding.line) ? `:${finding.line}` : ''}`
+                    : ''
+                  return h('li', {
+                    key: `ai-finding-${index}`,
+                    className: 'dsh-vigil-audit-ai-finding',
+                  },
+                  h('div', { className: 'dsh-vigil-audit-ai-finding-head' },
+                    h('span', { className: 'dsh-vigil-badge', 'data-kind': severityKind(finding.severity) }, severityLabel(finding.severity, t)),
+                    typeof finding.title === 'string' && finding.title !== ''
+                      ? h('span', { className: 'dsh-vigil-audit-ai-finding-title' }, finding.title)
+                      : null,
+                    location !== ''
+                      ? h('span', { className: 'dsh-vigil-audit-ai-finding-loc' }, location)
+                      : null),
+                  typeof finding.why === 'string' && finding.why !== ''
+                    ? h('div', { className: 'dsh-vigil-audit-ai-field' },
+                      h('span', { className: 'dsh-vigil-audit-ai-field-label' }, t('aiAuditDetailWhy')),
+                      h('span', { className: 'dsh-vigil-audit-ai-field-text' }, finding.why))
+                    : null,
+                  typeof finding.evidence === 'string' && finding.evidence !== ''
+                    ? h('div', { className: 'dsh-vigil-audit-ai-field dsh-vigil-audit-ai-field-evidence' },
+                      h('span', { className: 'dsh-vigil-audit-ai-field-label' }, t('aiAuditDetailEvidence')),
+                      h('code', { className: 'dsh-vigil-audit-ai-evidence' }, finding.evidence))
+                    : null)
+                })))
+              : null,
+            aiLimitations !== ''
+              ? h('div', { className: 'dsh-vigil-audit-ai-limitations' },
+                h('div', { className: 'dsh-vigil-audit-ai-detail-label' }, t('aiAuditDetailLimitations')),
+                h('div', { className: 'dsh-vigil-audit-ai-field-text' }, aiLimitations))
+              : null,
+            aiMetaParts.length > 0 || aiHash !== ''
+              ? h('div', { className: 'dsh-vigil-audit-ai-detail-meta' },
+                ...aiMetaParts.map((part, index) => h('span', { key: `ai-meta-${index}` }, part)),
+                aiHash !== ''
+                  ? h('code', { className: 'dsh-vigil-audit-ai-fp', title: aiHash }, aiHash.slice(0, 12))
+                  : null)
+              : null)
           : null)
         : null,
       h('div', { className: 'dsh-vigil-audit-card-foot' },
@@ -3955,7 +4113,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'estimate', dir }),
+              body: JSON.stringify({ action: 'estimate', dir, locale: currentUiLocale() }),
             })
             const payload = await response.json().catch(() => null)
             if (!cancelled && response.ok && payload?.ok) setEstimate(payload.estimate)
@@ -3992,7 +4150,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'run', dir: audit.dir, staticSummary: audit.text ?? null }),
+              body: JSON.stringify({ action: 'run', dir: audit.dir, staticSummary: audit.text ?? null, locale: currentUiLocale() }),
             })
             const payload = await response.json().catch(() => null)
             if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
@@ -4354,7 +4512,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'estimate', dir }),
+              body: JSON.stringify({ action: 'estimate', dir, locale: currentUiLocale() }),
             })
             const payload = await response.json().catch(() => null)
             if (!cancelled && response.ok && payload?.ok) setEstimate(payload.estimate)
@@ -4459,7 +4617,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ action: 'run', dir: audit.dir, staticSummary: audit.text ?? null }),
+                body: JSON.stringify({ action: 'run', dir: audit.dir, staticSummary: audit.text ?? null, locale: currentUiLocale() }),
               })
               const payload = await response.json().catch(() => null)
               if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
@@ -4902,7 +5060,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ action: 'run', dir, staticSummary }),
+          // Manual runs always hit the Host fresh (no cache skip); the locale
+          // only selects the prompt language.
+          body: JSON.stringify({ action: 'run', dir, staticSummary, locale: currentUiLocale() }),
         })
         const payload = await response.json().catch(() => null)
         if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
@@ -6487,6 +6647,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-audit-grade[data-kind='allow'] { color: var(--dsw-alias-state-success-primary); background: var(--dsw-alias-bg-layer-2); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, var(--dsw-alias-bg-layer-2)); }
 .dsh-vigil-audit-grade[data-kind='unscanned'] { color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
 .dsh-vigil-audit-grade[data-kind='unscanned'] .dsh-vigil-audit-grade-dot { background: transparent; box-shadow: inset 0 0 0 1px currentColor; opacity: 0.7; }
+/* "AI" marker in front of the semantic risk pill: the AI verdict outranks the
+   static count in the header while the counts stay visible below. */
+.dsh-vigil-audit-grade-ai { flex: none; padding: 0 3px; border-radius: 3px; background: color-mix(in srgb, currentColor 15%, transparent); font-size: 8.5px; font-weight: 700; letter-spacing: 0.05em; line-height: 13px; }
+.dsh-vigil-audit-cache { flex: none; display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-size: 9.5px; line-height: 15px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; }
 .dsh-vigil-audit-card-meta { min-width: 0; font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-vigil-audit-card-findings { display: flex; flex-direction: column; gap: 7px; padding: 10px 16px 0 18px; }
 .dsh-vigil-audit-counts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -6498,14 +6662,34 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-audit-preview { position: relative; min-width: 0; padding-left: 12px; font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-vigil-audit-preview::before { content: ''; position: absolute; left: 2px; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); }
 .dsh-vigil-audit-ai { display: flex; flex-direction: column; gap: 5px; margin: 10px 16px 0 18px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-module-platform); }
-.dsh-vigil-audit-ai-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dsh-vigil-audit-ai-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .dsh-vigil-audit-ai-badge { flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 4px; background: var(--dsw-alias-bg-module-platform); background: color-mix(in srgb, var(--dsw-alias-label-secondary) 12%, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-label-secondary); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; line-height: 17px; }
 .dsh-vigil-audit-ai-risk { flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 7px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); font-size: 10px; line-height: 17px; font-weight: 600; white-space: nowrap; }
 .dsh-vigil-audit-ai-risk[data-kind='deny'] { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, var(--dsw-alias-bg-layer-2)); }
 .dsh-vigil-audit-ai-risk[data-kind='ask'] { color: var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--dsw-alias-bg-layer-2)); }
 .dsh-vigil-audit-ai-risk[data-kind='allow'] { color: var(--dsw-alias-state-success-primary); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, var(--dsw-alias-bg-layer-2)); }
-.dsh-vigil-audit-ai-meta { min-width: 0; font-size: 10.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-audit-ai-meta { min-width: 0; flex: 1 1 auto; font-size: 10.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-audit-ai-toggle { flex: none; margin-left: auto; font-size: 11px; line-height: 17px; white-space: nowrap; }
 .dsh-vigil-audit-ai-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dsh-vigil-audit-ai[data-expanded='true'] .dsh-vigil-audit-ai-summary { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.dsh-vigil-audit-ai-detail { display: flex; flex-direction: column; gap: 9px; padding-top: 2px; overflow: hidden; animation: dsh-vigil-ai-detail-expand 150ms var(--ds-ease-in-out, ease); }
+@keyframes dsh-vigil-ai-detail-expand { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: translateY(0); } }
+.dsh-vigil-audit-ai-detail-section { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.dsh-vigil-audit-ai-detail-label { font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.01em; color: var(--dsw-alias-label-secondary); }
+.dsh-vigil-audit-ai-finding-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.dsh-vigil-audit-ai-finding { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 7px 8px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-sm, 6px); background: var(--dsw-alias-bg-layer-2); }
+.dsh-vigil-audit-ai-finding-head { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; min-width: 0; }
+.dsh-vigil-audit-ai-finding-head .dsh-vigil-badge { flex: none; white-space: nowrap; }
+.dsh-vigil-audit-ai-finding-title { flex: 1 1 120px; min-width: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.dsh-vigil-audit-ai-finding-loc { flex: none; min-width: 0; font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 10.5px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow-wrap: anywhere; }
+.dsh-vigil-audit-ai-field { display: flex; gap: 6px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.dsh-vigil-audit-ai-field-label { flex: none; font-size: 11px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dsh-vigil-audit-ai-field-text { min-width: 0; overflow-wrap: anywhere; }
+.dsh-vigil-audit-ai-field-evidence { flex-direction: column; gap: 2px; }
+.dsh-vigil-audit-ai-evidence { display: block; min-width: 0; max-height: 180px; overflow: auto; padding: 4px 6px; border-radius: var(--dsw-radius-sm, 6px); background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-1)); font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.dsh-vigil-audit-ai-limitations { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.dsh-vigil-audit-ai-detail-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 2px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow-wrap: anywhere; }
+.dsh-vigil-audit-ai-fp { flex: none; padding: 0 5px; border-radius: 4px; background: var(--dsw-alias-bg-layer-2); font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 10.5px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
 .dsh-vigil-audit-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 16px 11px 18px; }
 .dsh-vigil-audit-card-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .dsh-vigil-audit-card-foot .dsh-vigil-button { height: 26px; padding: 0 10px; font-size: 12px; }
@@ -6722,6 +6906,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
   .dsh-vigil-audit-chevron { transition: none; }
   .dsh-vigil-audit-card:hover { transform: none; }
   .dsh-vigil-audit-card-expanded { animation: none; }
+  .dsh-vigil-audit-ai-detail { animation: none; }
 }
 /* Narrow windows (~560px): keep every row inside the modal, never scroll sideways. */
 @media (max-width: 640px) {
@@ -6741,6 +6926,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       inject: ['slots', 'locale', 'remote', 'remote.settings'],
       apply(ctx) {
         const t = ctx.locale.bind(NS)
+        // AI requests follow the GUI language. Reuse the locale runtime the
+        // dictionaries bind through instead of guessing from navigator; the
+        // Host preference may differ from the browser language.
+        localeRuntime = ctx.locale
         ctx.effect(() => {
       ensureSharedStyle()
       return () => {

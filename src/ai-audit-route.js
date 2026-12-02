@@ -3,11 +3,14 @@
  *
  *   POST /api/dsh-vigil/ai-audit  { action: 'status' }
  *   POST /api/dsh-vigil/ai-audit  { action: 'catalog' }
- *   POST /api/dsh-vigil/ai-audit  { action: 'estimate', dir }
- *   POST /api/dsh-vigil/ai-audit  { action: 'run', dir, reason?, staticSummary? }
+ *   POST /api/dsh-vigil/ai-audit  { action: 'estimate', dir, locale? }
+ *   POST /api/dsh-vigil/ai-audit  { action: 'run', dir, reason?, staticSummary?, locale? }
+ *   POST /api/dsh-vigil/ai-audit  { action: 'result', name, version }
  *
  * The route only schedules work; the paid model call happens in the service,
- * under its own timeout and concurrency guard.
+ * under its own timeout and concurrency guard. `locale` follows the page's UI
+ * language ('zh'|'en'); `result` returns the full on-disk result for a detail
+ * view when the bounded `ai.detail` in the feed is not enough.
  *
  * @module dsh-vigil/ai-audit-route
  */
@@ -52,11 +55,24 @@ export function createAiAuditRoute(deps) {
           return json({ ok: false, action, error: error instanceof Error ? error.message : String(error) }, 501)
         }
       }
+      if (action === 'result') {
+        const name = typeof body?.name === 'string' ? body.name.trim() : ''
+        const version = typeof body?.version === 'string' ? body.version.trim() : ''
+        if (name === '' || version === '') return json({ ok: false, action, error: 'name-version-required' }, 400)
+        try {
+          return json({ ok: true, action, result: service.readResult(name, version) })
+        } catch (error) {
+          return json({ ok: false, action, error: error instanceof Error ? error.message : String(error) }, 500)
+        }
+      }
       const dir = typeof body?.dir === 'string' ? body.dir : ''
       if (dir === '') return json({ ok: false, action, error: 'dir-required' }, 400)
+      // The page sends its current UI language; only exact supported tags are
+      // forwarded, everything else keeps the configured default.
+      const locale = body?.locale === 'en' ? 'en' : body?.locale === 'zh' ? 'zh' : undefined
       if (action === 'estimate') {
         try {
-          return json({ ok: true, action, estimate: service.estimate(dir) })
+          return json({ ok: true, action, estimate: service.estimate(dir, undefined, locale) })
         } catch (error) {
           return json({ ok: false, action, error: error instanceof Error ? error.message : String(error) }, 400)
         }
@@ -65,6 +81,7 @@ export function createAiAuditRoute(deps) {
         try {
           const result = await service.run({
             dir,
+            locale,
             reason: typeof body?.reason === 'string' ? body.reason : undefined,
             staticSummary: typeof body?.staticSummary === 'string' ? body.staticSummary : null,
           })

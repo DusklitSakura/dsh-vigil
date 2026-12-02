@@ -27,6 +27,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { acquireAuditLog } from './audit-log.js'
+import { createAuditCache } from './audit-cache.js'
 import { createApprovalQueue } from './approval.js'
 import { attachPluginManagerGate } from './install-gate.js'
 import { lookupBaseline, recordBaseline } from './install-baseline.js'
@@ -48,7 +49,7 @@ import {
   readProvisionReceipt,
   writeProvisionReceipt,
 } from './sage-provision.js'
-import { killSwitchState } from './config.js'
+import { killSwitchState, resolveConfig } from './config.js'
 import { Config } from './config-schema.js'
 import { configFingerprint, snapshotConfig } from './live-config.js'
 import { registerTools } from './tools.js'
@@ -258,6 +259,22 @@ export async function apply(ctx, config) {
     },
   })
   disposers.push(() => approvalQueue.dispose())
+  // Tamper-evident cache for install audit results. It is constructed even while
+  // the switch is off so enabling it in Settings takes effect without a reload;
+  // every failure here degrades to "scan normally".
+  const auditCache = (() => {
+    try {
+      const resolved = resolveConfig(snapshot()).config
+      return createAuditCache({
+        dir: resolved.paths.auditCacheDir,
+        secretFile: join(resolved.paths.auditCacheDir, '.secret'),
+        logger,
+      })
+    } catch (error) {
+      logger.warn(`[dsh-vigil] 安装审计缓存不可用，将始终重新扫描：${String(error)}`)
+      return null
+    }
+  })()
   // Install-time static audit for every install surface: the watcher diffs the
   // profiles' dependency sets and scans newly added bundles after the fact.
   const installWatcher = createInstallWatcher({
@@ -265,6 +282,13 @@ export async function apply(ctx, config) {
     // The raw Config leaves are volatile getters; hand the watcher a snapshot
     // so its background scans see the user's current AST setting as plain data.
     getAst: () => snapshotConfig(config).scan?.ast,
+    // Fingerprint-bound cache: a content change or a bad signature forces a scan.
+    cache: auditCache,
+    cacheEnabled: () => snapshotConfig(config).installAudit?.cacheEnabled !== false,
+    getFingerprintLimits: () => {
+      const installAudit = snapshotConfig(config).installAudit ?? {}
+      return { maxFiles: installAudit.cacheMaxFiles, maxBytes: installAudit.cacheMaxBytes }
+    },
     record: entry => {
       try {
         runtime?.audit?.record(entry)
@@ -280,6 +304,39 @@ export async function apply(ctx, config) {
       }
     },
   })
+  /**
+   * Write a finished AI answer back into the matching install-audit cache entry.
+   * The answer is bound to the payload's fingerprint: without a matching entry
+   * (or after the package content changed) there is nothing safe to update.
+   * @param {any} payload complete AI result from `createAiAudit().saveCache`
+   */
+  function saveAiAuditCache(payload) {
+    try {
+      if (!auditCache || !payload?.fingerprint?.hash) return
+      if (snapshotConfig(config).installAudit?.cacheEnabled === false) return
+      const name = payload?.plugin?.name
+      const version = payload?.plugin?.version
+      const dir = payload?.plugin?.dir
+      if (typeof name !== 'string' || name === '' || typeof version !== 'string') return
+      if (!payload.ai || typeof payload.ai !== 'object') return
+      const list = installWatcher.list()
+      const entry = [...list].reverse().find(item => (
+        (typeof dir === 'string' && item?.dir === dir)
+        || (item?.name === name && String(item?.version ?? '') === version)
+      ))
+      if (!entry || typeof entry.profile !== 'string' || entry.profile === '') return
+      const cached = auditCache.read(entry.profile, name, version)
+      if (!cached) return
+      if (cached.fingerprint?.hash !== payload.fingerprint.hash) return
+      auditCache.write(entry.profile, name, version, {
+        ...cached,
+        ai: payload.ai,
+        savedAt: new Date().toISOString(),
+      })
+    } catch {
+      // the cache is optional; a failure must never disturb the AI audit path
+    }
+  }
   disposers.push(() => installWatcher.stop())
   /**
    * Automatic AI audit after a static install scan, per aiAudit config.
@@ -293,6 +350,9 @@ export async function apply(ctx, config) {
     // Manual re-scans are an explicit user action and must never spend tokens
     // on their own; only automatic install/update scans may auto-audit.
     if (entry?.scanReason === 'manual') return
+    // A verified cache hit already carries the paid AI answer for this exact
+    // content; re-running it would spend tokens for the same verdict.
+    if (entry?.cacheHit === true && entry?.ai && typeof entry.ai === 'object') return
     const decision = service.shouldAutoRun()
     if (!decision.run) {
       service.defer(entry.dir, decision.reason)
@@ -382,7 +442,7 @@ export async function apply(ctx, config) {
     }
     refreshing = (async () => {
       try {
-        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm') })
+        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), aiSaveCache: saveAiAuditCache })
         const previous = runtime
         // Canary: a bait file under the state dir whose token is watched in
         // outbound requests. Planted per generation so the token rotates.
@@ -706,7 +766,7 @@ export async function apply(ctx, config) {
   // Initial generation. It must exist before the wrappers below can run.
   // Keep every dependency the refresh path passes: a missing dep here leaves
   // optional features (AI audit) dead until the next config-driven rebuild.
-  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm') })
+  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), aiSaveCache: saveAiAuditCache })
 
   const hookWrapper = async (exec, next) => {
     ensureFresh()

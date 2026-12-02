@@ -178,6 +178,13 @@ function buildSchema(schema) {
     configuredAt: text('').volatile().description('安装 OOBE 保存时间；空表示用户还没做过选择'),
   })
 
+  /** Tamper-evident install-audit cache; content-bound so an unchanged package is not re-scanned. */
+  const installAudit = () => schema.object({
+    cacheEnabled: flag(true).volatile().description('复用通过签名校验且内容指纹一致的安装审计结果（跳过重复静态扫描）'),
+    cacheMaxFiles: count(4000).volatile().description('内容指纹最多纳入的文件数'),
+    cacheMaxBytes: count(67108864).volatile().description('内容指纹最多纳入的字节数'),
+  })
+
   return schema.object({
     mode: text('enforce').volatile().description('enforce 执行拦截，monitor 只记录'),
     locale: text('auto').volatile().description('卡片语言：auto/en/zh'),
@@ -204,6 +211,7 @@ function buildSchema(schema) {
       completedAt: text('').volatile().description('安装向导完成时间；空表示尚未完成，下次安装时再次显示'),
     }),
     aiAudit: aiAudit(),
+    installAudit: installAudit(),
     rules: schema.object({
       dir: text('').volatile().description('外部规则包目录（YAML）；留空使用 <DSH_HOME>/vigil/rules'),
       source: text('https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.json').volatile().description('规则库更新清单 URL（HTTPS JSON）；设置页可选 GitHub / jsDelivr / 关闭 / 自定义；空字符串表示关闭远程检测'),

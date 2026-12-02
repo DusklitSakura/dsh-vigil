@@ -239,6 +239,17 @@ export const DEFAULT_CONFIG = Object.freeze({
     maxFiles: 80,
     maxBytes: 262144,
   },
+  /**
+   * Install-audit result cache: a fingerprinted, HMAC-signed verdict so an
+   * unchanged package is not re-scanned on every watcher pass. Content changes
+   * (or any signature tamper) fall back to a fresh scan.
+   */
+  installAudit: {
+    cacheEnabled: true,
+    /** Bounds for one directory content fingerprint. */
+    cacheMaxFiles: 4000,
+    cacheMaxBytes: 67108864,
+  },
   /** Conversation-facing notices shown inside the Chat composer area. */
   notify: {
     /** Show a banner when the sentinel blocks or questions a call. */
@@ -463,6 +474,8 @@ function validateIntegers(config, warnings) {
     [config.rules, 'updateIntervalMs', 60000, DEFAULT_CONFIG.rules.updateIntervalMs],
     [config.notify, 'approvalTimeoutMs', 5000, DEFAULT_CONFIG.notify.approvalTimeoutMs],
     [config.sage, 'timeoutMs', 10, DEFAULT_CONFIG.sage.timeoutMs],
+    [config.installAudit, 'cacheMaxFiles', 1, DEFAULT_CONFIG.installAudit.cacheMaxFiles],
+    [config.installAudit, 'cacheMaxBytes', 1024, DEFAULT_CONFIG.installAudit.cacheMaxBytes],
   ]
   for (const [holder, field, minimum, fallback] of fields) {
     const value = holder[field]
@@ -487,6 +500,7 @@ function validateIntegers(config, warnings) {
     [config.auditLog.anchor.enabled, 'auditLog.anchor.enabled'],
     [config.scan.ast.enabled, 'scan.ast.enabled'],
     [config.rules.autoUpdate, 'rules.autoUpdate'],
+    [config.installAudit.cacheEnabled, 'installAudit.cacheEnabled'],
   ]) {
     if (typeof value !== 'boolean') warnings.push(`${label} 必须是布尔值；已按 truthy 处理`)
   }
@@ -556,7 +570,7 @@ function validateStringArrays(config, warnings) {
 /**
  * Derive absolute state paths from the resolved configuration.
  * @param {any} config
- * @returns {{ dshHome: string, stateDir: string, quarantineDir: string, auditDir: string, integrityDir: string, baselineFile: string, canaryFile: string, killSwitchFile: string }}
+ * @returns {{ dshHome: string, stateDir: string, quarantineDir: string, auditDir: string, aiAuditDir: string, auditCacheDir: string, integrityDir: string, baselineFile: string, canaryFile: string, killSwitchFile: string }}
  */
 export function derivePaths(config) {
   const dshHome = getDshHome()
@@ -567,6 +581,8 @@ export function derivePaths(config) {
     quarantineDir: config?.quarantine?.dir ? resolvePath(config.quarantine.dir, dshHome) : join(stateDir, 'quarantine'),
     auditDir: config?.auditLog?.dir ? resolvePath(config.auditLog.dir, dshHome) : join(stateDir, 'log'),
   aiAuditDir: join(stateDir, 'ai-audit'),
+    /** Tamper-evident install-audit cache (HMAC key lives at `<dir>/.secret`). */
+    auditCacheDir: join(stateDir, 'audit-cache'),
     integrityDir: join(stateDir, 'integrity'),
     baselineFile: join(stateDir, 'integrity', 'baseline.json'),
     canaryFile: join(stateDir, 'integrity', 'canary.txt'),
