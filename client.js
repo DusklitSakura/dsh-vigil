@@ -451,6 +451,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       oobeSageNote: '启用后会在宿主进程内加载第三方规则引擎；不启用时使用内置规则。',
       oobeSageIntro: 'Sage 是第三方运行时威胁规则引擎（@gendigital/sage）：按规则集评估工具调用中的凭证读取、数据外发、编码命令、持久化等行为，作为内置规则的补充。可自动下载/更新引擎与规则；敏感度越高越保守。',
       oobeSageStatus: '当前：{state} · {rules} 条规则',
+      oobeReopen: '重新运行安装向导',
+      oobeReopenDone: '已重置安装向导，稍候会自动弹出',
+      oobeReopenFailed: '重置安装向导失败',
       installOobeNote: '这些会写入守夜人设置，之后可在 设置 → 守夜人 修改。',
       installOobeQuarantine: '启用隔离区',
       installOobeInlineApproval: '对话内直接审批',
@@ -990,6 +993,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       oobeSageNote: 'Enabling loads a third-party rule engine in the host process; without it the built-in rules are used.',
       oobeSageIntro: 'Sage is a third-party runtime threat engine (@gendigital/sage): it evaluates tool calls for credential reads, data egress, encoded commands and persistence as a complement to the built-in rules. It can download/update the engine and rules automatically; a higher sensitivity is more conservative.',
       oobeSageStatus: 'Current: {state} · {rules} rules',
+      oobeReopen: 'Run the setup wizard again',
+      oobeReopenDone: 'Wizard reset; it should appear shortly',
+      oobeReopenFailed: 'Failed to reset the wizard',
       installOobeNote: 'These values are written to the Vigil settings; change them later in Settings → Vigil.',
       installOobeQuarantine: 'Enable quarantine',
       installOobeInlineApproval: 'Inline approval in chat',
@@ -5597,7 +5603,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
      * settings page: installed bundles, their latest scan, manual re-scans.
      */
     function InstallAuditSection(props) {
-      const { feed, t, scanBusy, scanMessage, onScan, bare } = props
+      const { feed, t, scanBusy, scanMessage, onScan, onOobe, bare } = props
       const installed = Array.isArray(feed?.installScan?.installed) ? feed.installScan.installed : []
       const audits = Array.isArray(feed?.installAudits) ? feed.installAudits : []
       const latest = new Map()
@@ -5754,7 +5760,15 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 className: 'dsh-vigil-button',
                 disabled: scanBusy || aiBusy,
                 onClick: runAllAiAudits,
-              }, aiBusy ? t('aiAuditRunning') : t('aiAuditAll'))),
+              }, aiBusy ? t('aiAuditRunning') : t('aiAuditAll')),
+              onOobe
+                ? h('button', {
+                  type: 'button',
+                  className: 'dsh-vigil-button',
+                  disabled: scanBusy || aiBusy,
+                  onClick: onOobe,
+                }, t('oobeReopen'))
+                : null),
             h('span', { className: 'dsh-vigil-install-manage-status', role: aiBusy ? 'status' : undefined }, statusText),
           ),
           h('p', { className: 'dsh-vigil-meta dsh-vigil-install-spend' }, spendText),
@@ -5807,6 +5821,20 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         })()
       }
 
+      // Re-open the first-run wizard: clear the completion marker so the root
+      // overlay shows the OOBE again on the next feed update.
+      const reopenOobe = () => {
+        void (async () => {
+          try {
+            await savePartialConfig(pluginCtx, { 'oobe.completedAt': '' })
+            await refreshFeed()
+            setScanMessage(t('oobeReopenDone'))
+          } catch (error) {
+            setScanMessage(`${t('oobeReopenFailed')}：${error instanceof Error ? error.message : String(error)}`)
+          }
+        })()
+      }
+
       return h('div', { className: 'dsh-vigil-section' },
         h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }),
         bare ? null : h('h2', { className: 'dsh-vigil-heading' }, t('installSettingsTitle')),
@@ -5817,6 +5845,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           scanBusy,
           scanMessage,
           onScan: runScan,
+          onOobe: reopenOobe,
           bare: true,
         }),
       )
