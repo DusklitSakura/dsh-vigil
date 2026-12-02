@@ -8,13 +8,25 @@ import test from 'node:test'
 
 import { resolveConfig } from '../src/config.js'
 import {
-  CN_HOLIDAYS_2026,
   OFFICIAL_PRICES,
   estimateCostDetail,
   isPeakAt,
   officialPriceFor,
   resolvePricing,
 } from '../src/pricing.js'
+
+/** PRC statutory holidays in 2026, as the online holiday feed returns them. */
+const HOLIDAYS_2026 = [
+  '2026-01-01', '2026-01-02', '2026-01-03',
+  '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19',
+  '2026-02-20', '2026-02-21', '2026-02-22', '2026-02-23',
+  '2026-04-04', '2026-04-05', '2026-04-06',
+  '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05',
+  '2026-06-19', '2026-06-20', '2026-06-21',
+  '2026-09-25', '2026-09-26', '2026-09-27',
+  '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05',
+  '2026-10-06', '2026-10-07',
+]
 
 /** A Date pinned to an explicit Beijing (+08:00) wall-clock time. */
 function bj(value) {
@@ -38,17 +50,21 @@ test('pricing: Beijing peak windows on a normal workday', () => {
 })
 
 test('pricing: weekends and PRC statutory holidays are off-peak all day', () => {
-  assert.equal(isPeakAt(bj('05-09T10:00:00')), false, 'Saturday')
-  assert.equal(isPeakAt(bj('05-10T15:00:00')), false, 'Sunday')
-  assert.equal(isPeakAt(bj('10-01T10:00:00')), false, 'National Day (2026-10-01 is a Thursday)')
-  assert.equal(isPeakAt(bj('10-07T15:00:00')), false, 'National Day holiday tail')
-  assert.equal(isPeakAt(bj('02-16T10:00:00')), false, 'Spring Festival (2026-02-16 is a Monday)')
-  assert.equal(isPeakAt(bj('01-01T10:00:00')), false, "New Year's Day")
-  assert.ok(CN_HOLIDAYS_2026.includes('2026-02-15'))
-  assert.ok(CN_HOLIDAYS_2026.includes('2026-02-23'))
-  assert.ok(CN_HOLIDAYS_2026.includes('2026-10-01'))
-  assert.ok(CN_HOLIDAYS_2026.includes('2026-10-07'))
-  assert.equal(CN_HOLIDAYS_2026.includes('2026-10-08'), false, 'the holiday list is not open-ended')
+  const holidays = HOLIDAYS_2026
+  assert.equal(isPeakAt(bj('05-09T10:00:00'), holidays), false, 'Saturday')
+  assert.equal(isPeakAt(bj('05-10T15:00:00'), holidays), false, 'Sunday')
+  assert.equal(isPeakAt(bj('10-01T10:00:00'), holidays), false, 'National Day (2026-10-01 is a Thursday)')
+  assert.equal(isPeakAt(bj('10-07T15:00:00'), holidays), false, 'National Day holiday tail')
+  assert.equal(isPeakAt(bj('02-16T10:00:00'), holidays), false, 'Spring Festival (2026-02-16 is a Monday)')
+  assert.equal(isPeakAt(bj('01-01T10:00:00'), holidays), false, "New Year's Day")
+  assert.ok(holidays.includes('2026-02-15'))
+  assert.ok(holidays.includes('2026-02-23'))
+  assert.ok(holidays.includes('2026-10-01'))
+  assert.ok(holidays.includes('2026-10-07'))
+  assert.equal(holidays.includes('2026-10-08'), false, 'the holiday list is not open-ended')
+  // Without synced holiday data a weekday holiday prices as peak: conservative
+  // (the estimate never understates the official cost).
+  assert.equal(isPeakAt(bj('10-01T10:00:00')), true, 'no holiday data => weekday peak price')
 })
 
 test('pricing: UTC instants map to the Beijing calendar and hour', () => {
@@ -59,7 +75,7 @@ test('pricing: UTC instants map to the Beijing calendar and hour', () => {
   assert.equal(isPeakAt('2026-05-05T16:30:00Z'), false, '16:30Z == 00:30 Beijing next day')
   assert.equal(isPeakAt('2026-05-08T02:00:00Z'), true, 'Friday 10:00 Beijing from a Friday UTC instant')
   assert.equal(isPeakAt('2026-05-09T02:00:00Z'), false, 'Saturday 10:00 Beijing')
-  assert.equal(isPeakAt('2026-10-01T02:00:00Z'), false, 'National Day 10:00 Beijing')
+  assert.equal(isPeakAt('2026-10-01T02:00:00Z', HOLIDAYS_2026), false, 'National Day 10:00 Beijing')
   // Invalid input degrades to off-peak rather than throwing.
   assert.equal(isPeakAt('not-a-date'), false)
   assert.equal(isPeakAt(''), false)

@@ -20,8 +20,21 @@ import { createAiAuditRoute } from '../src/ai-audit-route.js'
 import { buildAuditFeed } from '../src/audit-feed.js'
 import { resolveConfig } from '../src/config.js'
 import { createHolidaySync, parseHolidayYear } from '../src/holiday-sync.js'
-import { CN_HOLIDAYS_2026, isHolidayDate, isPeakAt, officialPriceFor, resolvePricing } from '../src/pricing.js'
+import { isHolidayDate, isPeakAt, officialPriceFor, resolvePricing } from '../src/pricing.js'
 import { buildRuntime } from '../src/runtime.js'
+
+/** Statutory days off in 2026, as the online feed returns them. */
+const HOLIDAYS_2026 = [
+  '2026-01-01', '2026-01-02', '2026-01-03',
+  '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19',
+  '2026-02-20', '2026-02-21', '2026-02-22', '2026-02-23',
+  '2026-04-04', '2026-04-05', '2026-04-06',
+  '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05',
+  '2026-06-19', '2026-06-20', '2026-06-21',
+  '2026-09-25', '2026-09-26', '2026-09-27',
+  '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05',
+  '2026-10-06', '2026-10-07',
+]
 
 /** Statutory days off in 2027 (32 dates: the yearly sample used by the tests). */
 const HOLIDAYS_2027 = [
@@ -170,7 +183,7 @@ test('holiday sync: a fetch stand-in that only exposes json() is accepted', asyn
 test('holiday sync: refresh downloads the configured years, caches on disk and honours the TTL', async () => {
   const file = join(tempDir(), 'holiday-snapshot.json')
   const fetchImpl = yearFetch({
-    2026: yearPayload(2026, CN_HOLIDAYS_2026),
+    2026: yearPayload(2026, HOLIDAYS_2026),
     2027: HOLIDAY_2027_JSON,
   })
   const sync = createHolidaySync({ file, years: [2026, 2027], fetchImpl, logger: { warn() {} } })
@@ -188,7 +201,7 @@ test('holiday sync: refresh downloads the configured years, caches on disk and h
   assert.ok(current.holidays instanceof Set)
   assert.ok(current.holidays.has('2027-10-01'))
   assert.ok(current.holidays.has('2026-10-01'))
-  assert.equal(current.holidays.size, CN_HOLIDAYS_2026.length + 32)
+  assert.equal(current.holidays.size, HOLIDAYS_2026.length + 32)
   assert.deepEqual(current.years, [2026, 2027])
 
   const disk = JSON.parse(readFileSync(file, 'utf8'))
@@ -206,7 +219,7 @@ test('holiday sync: refresh downloads the configured years, caches on disk and h
   assert.equal(fetchImpl.calls.length, 4)
 
   // A second instance reuses the disk cache without fetching.
-  const reloadFetch = yearFetch({ 2026: yearPayload(2026, CN_HOLIDAYS_2026), 2027: HOLIDAY_2027_JSON })
+  const reloadFetch = yearFetch({ 2026: yearPayload(2026, HOLIDAYS_2026), 2027: HOLIDAY_2027_JSON })
   const reloaded = createHolidaySync({ file, years: [2026, 2027], fetchImpl: reloadFetch, logger: { warn() {} } })
   assert.ok(reloaded.current().holidays.has('2027-10-01'))
   await reloaded.refresh()
@@ -230,7 +243,7 @@ test('holiday sync: a failed mirror falls back to the next source and an unpubli
 
   // The next year is published only in the autumn: a 404 is not an error and
   // must not discard the year that did download.
-  const fetchImpl = yearFetch({ 2026: yearPayload(2026, CN_HOLIDAYS_2026) })
+  const fetchImpl = yearFetch({ 2026: yearPayload(2026, HOLIDAYS_2026) })
   const sync = createHolidaySync({ file: '', years: [2026, 2027], fetchImpl, logger: { warn() {} } })
   const status = await sync.refresh()
   assert.deepEqual(status.years, [2026])
@@ -245,7 +258,7 @@ test('holiday sync: a failed mirror falls back to the next source and an unpubli
     file: '',
     years: [2026, 2027],
     fetchImpl: yearFetch(
-      { 2026: yearPayload(2026, CN_HOLIDAYS_2026) },
+      { 2026: yearPayload(2026, HOLIDAYS_2026) },
       {
         jsdelivr: year => (year === 2027 ? 'missing' : 'ok'),
         unpkg: year => (year === 2027 ? 'fail' : 'ok'),
@@ -286,7 +299,7 @@ test('holiday sync: a failed refresh keeps the previous years and records the er
   assert.ok(offline.current().holidays.has('2027-10-01'))
   assert.equal(warnings.length, 1, 'a failure episode warns once, not once per mirror')
 
-  // With no cache at all the consumer falls back to the bundled table.
+  // With no cache at all there is no holiday data: the weekend rule applies.
   const cold = createHolidaySync({
     file: '',
     years: [2027],
@@ -297,7 +310,7 @@ test('holiday sync: a failed refresh keeps the previous years and records the er
   assert.equal(coldStatus.source, 'bundled')
   assert.deepEqual(coldStatus.years, [])
   assert.match(coldStatus.error, /HTTP 500/)
-  assert.equal(cold.current().holidays, null, 'no data means "use the bundled table"')
+  assert.equal(cold.current().holidays, null, 'no data means "weekend rule only"')
 })
 
 test('holiday sync: a corrupt disk cache is ignored and disabled sync never fetches', async () => {
@@ -384,13 +397,14 @@ test('pricing: an injected holiday set decides peak/off-peak and invalid lists f
   assert.equal(isHolidayDate('2027-10-01', ['2027-10-01']), true)
   assert.equal(isHolidayDate('2027-10-01', { '2027-10-01': '国庆节,3' }), true)
 
-  // Without an injection the bundled 2026 table applies.
-  assert.equal(isPeakAt('2026-10-01T10:00:00+08:00'), false, '2026-10-01 is a bundled holiday')
-  assert.equal(isPeakAt('2027-10-01T10:00:00+08:00'), true, '2027 is outside the bundled table')
+  // Without synced holiday data only weekends are off-peak; a weekday holiday
+  // prices as peak (a conservative upper bound, never an undercount).
+  assert.equal(isPeakAt('2026-10-01T10:00:00+08:00'), true, 'no holiday data => weekday holiday prices as peak')
+  assert.equal(isPeakAt('2027-10-01T10:00:00+08:00'), true, 'no holiday data => weekday holiday prices as peak')
 
-  // An invalid list is ignored as a whole and falls back to the bundled table.
-  assert.equal(isPeakAt('2026-10-01T10:00:00+08:00', ['not-a-date']), false)
-  assert.equal(isPeakAt('2026-10-01T10:00:00+08:00', ['1999-10-01']), false, 'out-of-range year')
+  // An invalid list is ignored as a whole, so the same weekend-only rule applies.
+  assert.equal(isPeakAt('2026-10-01T10:00:00+08:00', ['not-a-date']), true)
+  assert.equal(isPeakAt('2026-10-01T10:00:00+08:00', ['1999-10-01']), true, 'out-of-range year')
   assert.equal(isPeakAt('2027-10-01T10:00:00+08:00', ['1999-10-01']), true, 'no fallback year for 2027')
   assert.equal(isPeakAt('2027-10-01T10:00:00+08:00', ['2027-02-30']), true, 'impossible date invalidates the list')
   const oversized = Array.from({ length: 401 }, () => '2027-10-01')
@@ -491,7 +505,7 @@ test('ai audit: estimate/run pricing, summary and the feed carry the holiday sta
   assert.deepEqual(feed.aiAudit.holidaySync, HOLIDAY_STATUS)
   assert.equal(feed.aiAudit.pricingSync, null, 'no price-table getter was injected')
 
-  // A throwing getter degrades to the bundled table instead of failing a call.
+  // A throwing getter degrades to the weekend-only rule instead of failing a call.
   const broken = createAiAudit({
     config: {
       aiAudit: { enabled: true, when: 'always', provider: 'p', model: 'deepseek-v4-flash', maxFiles: 5, maxBytes: 100000 },

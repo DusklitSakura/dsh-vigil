@@ -18,8 +18,8 @@
  * Beijing year), caches the merged date set on disk and reuses it inside a TTL,
  * so a new year needs no plugin release. Every failure (network, HTTP status,
  * timeout, unparsable document, corrupt cache) is non-fatal: the previous good
- * years stay loaded and the caller keeps the bundled `CN_HOLIDAYS_2026` table
- * from `./pricing.js` when nothing is available.
+ * years stay loaded; with nothing available the caller applies the weekend-only
+ * rule (weekday holidays then price as peak: a conservative upper bound).
  *
  * Design constraints:
  *   - zero new dependencies; the global `fetch` (Node >= 20) is used;
@@ -219,7 +219,7 @@ export function createHolidaySync(options = {}) {
     ? options.fetchImpl
     : (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null)
 
-  /** Accepted dates per calendar year; empty means "use the bundled table". */
+  /** Accepted dates per calendar year; empty means "weekend rule only". */
   /** @type {Record<number, string[]>} */
   let years = {}
   /** @type {string|null} */ let fetchedAt = null
@@ -308,7 +308,7 @@ export function createHolidaySync(options = {}) {
   /**
    * Load and validate the on-disk cache. A corrupt cache is ignored, never
    * trusted: wrong schema, unparsable/future timestamp, out-of-range year or
-   * an impossible date all fall back to the bundled table (invalid entries are
+   * an impossible date all fall back to "no holiday data" (invalid entries are
    * dropped individually so one bad date does not throw away a whole year).
    * @returns {void}
    */
@@ -536,7 +536,7 @@ export function createHolidaySync(options = {}) {
   /**
    * Bounded status for the settings card, the AI-audit summary, the feed and the
    * manual `pricing-sync` action. `source` says whether an online calendar is in
-   * use (`remote`) or the audit is falling back to the bundled table.
+   * use (`remote`) or no holiday data is available (`bundled` = weekend-only).
    * @returns {{
    *   enabled: boolean, source: 'remote'|'bundled', fetchedAt: string|null,
    *   years: number[], error: string|null, stale: boolean,

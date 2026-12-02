@@ -585,7 +585,7 @@ export function createAiAudit(options) {
   const getPricingSnapshot = typeof options.getPricingSnapshot === 'function' ? options.getPricingSnapshot : () => null
   const getPricingSync = typeof options.getPricingSync === 'function' ? options.getPricingSync : null
   // Online PRC holiday calendar (see `./holiday-sync.js`). Optional as well:
-  // without it the bundled CN_HOLIDAYS_2026 table decides peak/off-peak.
+  // without it only weekends are off-peak (holidays price as peak: conservative).
   const getHolidays = typeof options.getHolidays === 'function' ? options.getHolidays : () => null
   const getHolidayStatus = typeof options.getHolidayStatus === 'function' ? options.getHolidayStatus : null
   const readMeta = typeof options.readMeta === 'function' ? options.readMeta : readPluginMeta

@@ -97,7 +97,7 @@ https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.js
 | `aiAudit.pricing.mode` | `'official'` | 计费方式：`official` = 内置 DeepSeek 官方价目表（自动按北京时间峰谷计价，周末/法定节假日为空闲时段）；`custom` = 使用下面的手填单价。 |
 | `aiAudit.pricing.sync` | `true` | 在线同步官方价：抓取官方文档 Markdown 价目表（CNY），默认 24 小时缓存；失败自动回退内置快照。 |
 | `aiAudit.pricing.syncIntervalHours` | `24` | 在线价目表缓存时长（小时）。 |
-| `aiAudit.pricing.holidaySync` | `true` | 在线同步中国法定节假日（`chinese-days` 年度 JSON，jsDelivr/unpkg），用于官方价低谷判断；失败回退内置表。 |
+| `aiAudit.pricing.holidaySync` | `true` | 在线同步中国法定节假日（`chinese-days` 年度 JSON，jsDelivr/unpkg），用于官方价低谷判断；失败时无节假日数据（仅周末低谷，工作日节假日按高峰价保守估算）。 |
 | `aiAudit.pricing.holidayIntervalHours` | `168` | 节假日缓存时长（小时，默认 7 天）。 |
 | `aiAudit.prices.input` / `aiAudit.prices.output` | `0` | 仅 `custom` 模式使用；每 100 万 token 的人民币价格。 |
 | `installAudit.cacheEnabled` | `true` | 内容指纹未变时复用已签名的静态/AI 审计结论（不再重扫、不再花 AI 费用）；手动重扫/手动 AI 审计始终强制。 |

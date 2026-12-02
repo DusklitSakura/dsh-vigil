@@ -57,48 +57,12 @@ export const OFFICIAL_PRICES = Object.freeze({
   }),
 })
 
-/**
- * Inclusive PRC statutory holiday ranges for 2026, `[firstDay, lastDay]`.
- * Source: the State Council 2026 holiday arrangement. Refresh yearly.
- */
-const HOLIDAY_RANGES_2026 = Object.freeze([
-  Object.freeze(['2026-01-01', '2026-01-03']), // 元旦
-  Object.freeze(['2026-02-15', '2026-02-23']), // 春节
-  Object.freeze(['2026-04-04', '2026-04-06']), // 清明
-  Object.freeze(['2026-05-01', '2026-05-05']), // 劳动节
-  Object.freeze(['2026-06-19', '2026-06-21']), // 端午
-  Object.freeze(['2026-09-25', '2026-09-27']), // 中秋
-  Object.freeze(['2026-10-01', '2026-10-07']), // 国庆
-])
-
 /** @param {string} value @returns {number|null} UTC epoch ms for a YYYY-MM-DD day */
 function dayEpoch(value) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   if (!match) return null
   return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
 }
-
-/** Expand inclusive day ranges into a sorted holiday list. */
-function expandHolidayRanges(ranges) {
-  /** @type {string[]} */
-  const days = []
-  const oneDay = 24 * 60 * 60 * 1000
-  for (const [first, last] of ranges) {
-    const start = dayEpoch(first)
-    const end = dayEpoch(last)
-    if (start === null || end === null || end < start) continue
-    for (let epoch = start; epoch <= end; epoch += oneDay) {
-      days.push(new Date(epoch).toISOString().slice(0, 10))
-    }
-  }
-  return [...new Set(days)].sort()
-}
-
-/** PRC statutory holidays in 2026 (`YYYY-MM-DD`, Beijing calendar). */
-export const CN_HOLIDAYS_2026 = Object.freeze(expandHolidayRanges(HOLIDAY_RANGES_2026))
-
-/** O(1) holiday lookup for the bundled fallback table. */
-const HOLIDAY_SET = new Set(CN_HOLIDAYS_2026)
 
 /** Sanity bound for a holiday set injected by `./holiday-sync.js`. */
 const MAX_INJECTED_HOLIDAYS = 400
@@ -153,10 +117,11 @@ function normalizeInjectedHolidays(holidays) {
 /**
  * Whether a Beijing calendar date is a PRC statutory holiday.
  *
- * An injected list (from `./holiday-sync.js`) wins when it is valid; without
- * one (or when it fails validation) the bundled {@link CN_HOLIDAYS_2026} table
- * is used. An empty collection means "no known holidays", not "use the
- * fallback".
+ * Only online-synced data (`./holiday-sync.js`) can answer this: there is no
+ * bundled yearly table, because it would silently go stale. Without a valid
+ * injected set only the weekend rule applies (holidays price as peak — a
+ * conservative upper bound), and the pricing detail says the holiday source is
+ * weekend-only.
  * @param {string} dateKey `YYYY-MM-DD` (Beijing calendar)
  * @param {unknown} [holidays] `Set<string>`, `string[]` or object map
  * @returns {boolean}
@@ -164,7 +129,7 @@ function normalizeInjectedHolidays(holidays) {
 export function isHolidayDate(dateKey, holidays = null) {
   const injected = normalizeInjectedHolidays(holidays)
   if (injected !== null) return injected.has(dateKey)
-  return HOLIDAY_SET.has(dateKey)
+  return false
 }
 
 /**
@@ -199,7 +164,7 @@ export function beijingParts(at = new Date()) {
  * Whether `at` falls inside a Beijing-time peak pricing window.
  * @param {Date|string|number} [at]
  * @param {unknown} [holidays] optional online-synced holiday set (see
- *   `./holiday-sync.js`); absent/invalid uses the bundled 2026 table
+ *   `./holiday-sync.js`); absent/invalid applies the weekend rule only
  * @returns {boolean}
  */
 export function isPeakAt(at = new Date(), holidays = null) {

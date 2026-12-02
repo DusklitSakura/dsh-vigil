@@ -572,6 +572,7 @@ test('ai audit: official pricing mode follows the Beijing peak schedule; custom 
       config: { aiAudit: { enabled: true, when: 'offpeak', pricing: { mode: 'official' }, offpeak: { start: '00:30', end: '08:30' } } },
       paths,
       getLlm: () => null,
+      getHolidays: () => new Set(['2026-05-01']),
       locale: 'zh',
     })
     // Beijing instants: Sat 10:00, Thu 10:00 (peak) and Thu 19:00 (off-peak).
