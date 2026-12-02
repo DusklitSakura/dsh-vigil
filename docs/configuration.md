@@ -86,6 +86,7 @@ https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.js
 | `includeProjectRootAsHigh` | `true` | 是否将当前会话项目根作为 high 保护根。 |
 | `projectRoot` | `''` | 相对删除目标和项目根保护的工作目录基准；留空时由可信宿主 cwd 自动判断。 |
 | `observeScale` | `true` | 是否累计当前会话删除估算值。 |
+| `deleteGuard.backupApproved` | `true` | 询问后允许的删除先复制到隔离区再执行；备份失败会二次询问（重试 / 不备份继续 / 取消）。 |
 
 ### 3.1 内置保护根分级
 

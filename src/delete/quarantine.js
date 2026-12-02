@@ -19,8 +19,8 @@
  * @module dsh-vigil/quarantine
  */
 
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, parse } from 'node:path'
 import { atomicWriteJson, ensureDir, formatBytes, isWithin, nowIso, randomId, readJson, sha256 } from '../util.js'
 
 /**
@@ -46,6 +46,7 @@ const ENTRY_ID_RE = /^q-[A-Za-z0-9._-]+$/
  * @property {string} createdAt
  * @property {string} originalPath
  * @property {EntryKind} kind
+ * @property {'blocked'|'backup'} [mode] why the entry exists (`blocked` = denied delete)
  * @property {number} bytes
  * @property {string|null} sha256
  * @property {string} reason
@@ -73,7 +74,7 @@ export function createQuarantine(config, logger) {
    * @param {{ tool?: string|null, session?: string|null, reason?: string, ruleIds?: string[] }} context
    * @returns {{ ok: boolean, entry?: QuarantineEntry, error?: string }}
    */
-  function captureOne(target, context) {
+  function captureOne(target, context, mode = 'move') {
     if (!enabled || !ready) return { ok: false, error: '隔离区未启用' }
     const source = target?.resolvedPath
     if (typeof source !== 'string' || source === '') return { ok: false, error: '目标没有可解析路径' }
@@ -105,15 +106,29 @@ export function createQuarantine(config, logger) {
       return { ok: false, error: `无法创建隔离区条目：${String(error)}` }
     }
     // Measure before moving: a directory's size is unreadable after the rename.
-    const bytes = kind === 'file' ? Number(stat.size) || 0 : measureTree(source).bytes
+    const measured = kind === 'file' ? null : measureTree(source)
+    if (mode === 'copy' && measured?.truncated === true) {
+      return {
+        ok: false,
+        error: `目标超过备份复制上限（${CROSS_VOLUME_MAX_FILES} 个文件 / ${formatBytes(CROSS_VOLUME_MAX_BYTES)}）`,
+      }
+    }
+    const bytes = kind === 'file' ? Number(stat.size) || 0 : (measured?.bytes ?? 0)
     const destination = join(payloadDir, basename(source) || 'payload')
     let sha = null
     try {
       if (kind === 'file') sha = sha256(readFileSync(source))
-      movePath(source, destination, kind)
+      if (mode === 'copy') {
+        // Allowed deletions are backed up by COPY: the command must still run.
+        if (kind === 'file') copyFileSync(source, destination)
+        else copyTree(source, destination)
+      } else {
+        movePath(source, destination, kind)
+      }
     } catch (error) {
       removeEntryDir(entryDir)
-      return { ok: false, error: `移入隔离区失败：${error instanceof Error ? error.message : String(error)}` }
+      const action = mode === 'copy' ? '备份到隔离区失败' : '移入隔离区失败'
+      return { ok: false, error: `${action}：${error instanceof Error ? error.message : String(error)}` }
     }
 
     /** @type {QuarantineEntry} */
@@ -122,6 +137,7 @@ export function createQuarantine(config, logger) {
       createdAt: nowIso(),
       originalPath: source,
       kind,
+      mode: mode === 'copy' ? 'backup' : 'blocked',
       bytes,
       sha256: sha,
       reason: context?.reason ?? '',
@@ -130,11 +146,14 @@ export function createQuarantine(config, logger) {
       ruleIds: Array.isArray(context?.ruleIds) ? context.ruleIds : [],
     }
     if (!atomicWriteJson(join(entryDir, config?.quarantine?.metadataFile || 'manifest.json'), entry)) {
-      // Metadata is what makes the entry restorable; restore the payload and fail.
-      try {
-        movePath(destination, source, kind)
-      } catch {
-        // the payload is still recoverable by hand from entryDir
+      // Metadata is what makes the entry restorable; for a move, restore the
+      // payload. A backup copy can simply be discarded: the source never moved.
+      if (mode !== 'copy') {
+        try {
+          movePath(destination, source, kind)
+        } catch {
+          // the payload is still recoverable by hand from entryDir
+        }
       }
       removeEntryDir(entryDir)
       return { ok: false, error: '无法写入隔离区清单，已回滚' }
@@ -150,6 +169,26 @@ export function createQuarantine(config, logger) {
    * @returns {{ quarantined: Array<{ id: string, originalPath: string, kind: EntryKind, bytes: number }>, skipped: Array<{ originalPath: string, error: string }> }}
    */
   function capture(targets, context = {}) {
+    return captureBatch(targets, context, 'move')
+  }
+
+  /**
+   * Backup copy of an allowed deletion: the originals stay in place, the
+   * payload is a copy that can be restored if the deletion turns out wrong.
+   * @param {object[]} targets
+   * @param {{ tool?: string|null, session?: string|null, reason?: string, ruleIds?: string[] }} [context]
+   * @returns {{ quarantined: Array<{ id: string, originalPath: string, kind: EntryKind, bytes: number }>, skipped: Array<{ originalPath: string, error: string }> }}
+   */
+  function captureCopy(targets, context = {}) {
+    return captureBatch(targets, context, 'copy')
+  }
+
+  /**
+   * @param {object[]} targets
+   * @param {{ tool?: string|null, session?: string|null, reason?: string, ruleIds?: string[] }} context
+   * @param {'move'|'copy'} mode
+   */
+  function captureBatch(targets, context, mode) {
     /** @type {Array<{ id: string, originalPath: string, kind: EntryKind, bytes: number }>} */
     const quarantined = []
     /** @type {Array<{ originalPath: string, error: string }>} */
@@ -157,7 +196,7 @@ export function createQuarantine(config, logger) {
     // Read the manifest directory once per batch instead of once per target.
     let entryCount = entries().length
     for (const target of Array.isArray(targets) ? targets : []) {
-      const result = captureOne(target, { ...context, entryCount })
+      const result = captureOne(target, { ...context, entryCount }, mode)
       if (result.ok && result.entry) {
         entryCount += 1
         quarantined.push({
@@ -256,7 +295,16 @@ export function createQuarantine(config, logger) {
     try {
       movePath(payloadFile, originalPath, entry.kind)
     } catch (error) {
-      return { ok: false, code: 'restore-failed', error: `恢复失败：${error instanceof Error ? error.message : String(error)}`, conflictPath: conflictPath ?? undefined }
+      // Keep the failure JSON-safe: an `undefined` field makes the tool output
+      // fail host validation and hides the real error from the caller.
+      /** @type {{ ok: false, code: string, error: string, conflictPath?: string }} */
+      const failure = {
+        ok: false,
+        code: 'restore-failed',
+        error: `恢复失败：${error instanceof Error ? error.message : String(error)}`,
+      }
+      if (conflictPath !== null) failure.conflictPath = conflictPath
+      return failure
     }
     removeEntryDir(join(dir, entry.id))
     return { ok: true, restoredTo: originalPath, ...(conflictPath ? { conflictPath } : {}) }
@@ -327,7 +375,7 @@ export function createQuarantine(config, logger) {
     return `隔离区：${summary.count} 条，${formatBytes(summary.bytes)}，保留 ${summary.ttlDays} 天，目录 ${summary.dir}`
   }
 
-  return { enabled, dir, capture, entries, restore, purge, expire, stats, describe }
+  return { enabled, dir, capture, captureCopy, entries, restore, purge, expire, stats, describe }
 }
 
 /** @typedef {ReturnType<typeof createQuarantine>} QuarantineStore */
@@ -346,12 +394,17 @@ export function createQuarantine(config, logger) {
  * @param {EntryKind} kind
  */
 function movePath(source, destination, kind) {
-  try {
-    renameSync(source, destination)
-    return
-  } catch (error) {
-    const code = /** @type {NodeJS.ErrnoException} */ (error).code
-    if (code !== 'EXDEV') throw error
+  // Windows reports a cross-volume directory rename as EPERM as often as
+  // EXDEV, so compare the volume roots first instead of guessing from errors.
+  const sameVolume = pathRoot(source) === pathRoot(destination)
+  if (sameVolume) {
+    try {
+      renameSync(source, destination)
+      return
+    } catch (error) {
+      const code = /** @type {NodeJS.ErrnoException} */ (error).code
+      if (code !== 'EXDEV') throw error
+    }
   }
   if (kind === 'file') {
     copyFileSync(source, destination)
@@ -364,8 +417,47 @@ function movePath(source, destination, kind) {
       `跨卷目录超过隔离区复制上限（${CROSS_VOLUME_MAX_FILES} 个文件 / ${formatBytes(CROSS_VOLUME_MAX_BYTES)}），未复制：${source}`,
     )
   }
-  cpSync(source, destination, { recursive: true, force: true })
+  copyTree(source, destination)
   rmSync(source, { recursive: true, force: true })
+}
+
+/**
+ * Recursive copy without `fs.cpSync`: Electron's Node 24 builds throw EPERM
+ * ("invalid function") when cpSync copies a directory across drives, while the
+ * same code works in a plain Node runtime. The tree is already bounded by
+ * `measureTree` before this is called.
+ *
+ * @param {string} source
+ * @param {string} destination
+ */
+function copyTree(source, destination) {
+  const stat = lstatSync(source)
+  if (stat.isSymbolicLink()) return
+  if (stat.isFile()) {
+    copyFileSync(source, destination)
+    return
+  }
+  if (!stat.isDirectory()) throw new Error(`不支持的文件类型：${source}`)
+  mkdirSync(destination, { recursive: true })
+  for (const entry of readdirSync(source, { withFileTypes: true })) {
+    const from = join(source, entry.name)
+    const to = join(destination, entry.name)
+    if (entry.isSymbolicLink()) continue
+    if (entry.isDirectory()) copyTree(from, to)
+    else if (entry.isFile()) copyFileSync(from, to)
+  }
+}
+
+/**
+ * Volume root of a path (e.g. `C:\` on Windows, `/` on POSIX), lower-cased on
+ * Windows where drive letters are case-insensitive.
+ *
+ * @param {string} file
+ * @returns {string}
+ */
+function pathRoot(file) {
+  const root = parse(file).root
+  return process.platform === 'win32' ? root.toLowerCase() : root
 }
 
 /**

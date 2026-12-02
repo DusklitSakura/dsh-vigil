@@ -434,6 +434,96 @@ test('quarantine: capture moves a file, restore puts it back, purge needs confir
   assert.equal(quarantine.entries().length, 0)
 })
 
+test('quarantine: restore failure is JSON-safe (no undefined fields)', () => {
+  const { config } = testConfig()
+  const quarantine = createQuarantine(config)
+  const dir = tempDir()
+  const sub = join(dir, 'sub')
+  mkdirSync(sub)
+  const original = join(sub, 'precious.txt')
+  writeFileSync(original, 'do not lose me')
+  const captured = quarantine.capture([{ resolvedPath: original, raw: original, hasGlob: false, rootLike: false }], { reason: '测试' })
+  assert.equal(captured.quarantined.length, 1)
+  // Make the restore destination unusable: the parent becomes a regular file.
+  rmSync(sub, { recursive: true, force: true })
+  writeFileSync(sub, 'not a directory')
+  const failed = quarantine.restore(captured.quarantined[0].id)
+  assert.equal(failed.ok, false)
+  assert.equal(failed.code, 'restore-failed')
+  assert.equal(
+    Object.values(failed).some(value => value === undefined),
+    false,
+    'a restore failure must not carry undefined values (host tool output is lossless JSON)',
+  )
+  assert.equal(Object.prototype.hasOwnProperty.call(failed, 'conflictPath'), false)
+})
+
+test('quarantine: captureCopy backs up an allowed deletion and restore brings it back', () => {
+  const { config } = testConfig()
+  const quarantine = createQuarantine(config)
+  const dir = tempDir()
+  const original = join(dir, 'kept.txt')
+  writeFileSync(original, 'allowed but recoverable')
+  const result = quarantine.captureCopy([{ resolvedPath: original, raw: original, hasGlob: false, rootLike: false }], {
+    reason: '允许后备份',
+    ruleIds: ['VG-DEL-06'],
+  })
+  assert.equal(result.quarantined.length, 1)
+  assert.equal(existsSync(original), true, 'a backup copy must not move the original')
+  const entry = quarantine.entries()[0]
+  assert.equal(entry.mode, 'backup')
+  // The allowed deletion then removes the original; restore recovers it.
+  rmSync(original, { force: true })
+  assert.equal(quarantine.restore(entry.id).ok, true)
+  assert.equal(readFileSync(original, 'utf8'), 'allowed but recoverable')
+  assert.equal(quarantine.entries().length, 0)
+})
+
+test('quarantine: captureCopy copies a directory tree (manual copy, no cpSync)', () => {
+  const { config } = testConfig()
+  const quarantine = createQuarantine(config)
+  const root = tempDir()
+  const victim = join(root, 'tree')
+  mkdirSync(join(victim, 'nested'), { recursive: true })
+  writeFileSync(join(victim, 'a.txt'), 'a')
+  writeFileSync(join(victim, 'nested', 'b.txt'), 'b')
+  const result = quarantine.captureCopy([{ resolvedPath: victim, raw: victim, hasGlob: false, rootLike: false }], { reason: '目录备份' })
+  assert.equal(result.quarantined.length, 1)
+  assert.equal(existsSync(join(victim, 'nested', 'b.txt')), true, 'the source tree must stay in place')
+  const entry = quarantine.entries()[0]
+  assert.equal(entry.kind, 'directory')
+  assert.equal(entry.mode, 'backup')
+  rmSync(victim, { recursive: true, force: true })
+  assert.equal(quarantine.restore(entry.id).ok, true)
+  assert.equal(readFileSync(join(victim, 'nested', 'b.txt'), 'utf8'), 'b')
+})
+
+test('policy: assessment exposes the parsed delete intent (used to gate backups)', () => {
+  const { config } = testConfig()
+  const policy = createDeletePolicy(config, { cwd: process.cwd() })
+  const del = policy.assess({ isDelete: true, recursive: true, wildcard: false, unparsed: false, dryRun: false, riskSignals: [], targets: [{ raw: 'x', resolvedPath: join(tempDir(), 'x'), hasGlob: false, rootLike: false }] })
+  assert.equal(del.intent.isDelete, true)
+  assert.equal(del.intent.deleteKind, null)
+  const writeOnly = policy.assess({ isDelete: false, targets: [] })
+  assert.equal(writeOnly.intent.isDelete, false)
+})
+
+test('approval: backup-failed prompt maps allow-once=retry and allow=skip without session memory', async () => {
+  const queue = createApprovalQueue({ timeoutMs: 5_000 })
+  const first = queue.request({ tool: 'pwsh', ruleIds: ['VG-DEL-06'], purpose: 'backup-failed' })
+  const parked = queue.list()
+  assert.equal(parked.length, 1)
+  assert.equal(parked[0].purpose, 'backup-failed')
+  assert.deepEqual(queue.resolve(parked[0].id, 'allow-once'), { ok: true })
+  assert.equal((await first).scope, 'retry')
+
+  const second = queue.request({ tool: 'pwsh', ruleIds: ['VG-DEL-06'], purpose: 'backup-failed', sessionId: 's1' })
+  const parkedSecond = queue.list()[0]
+  assert.deepEqual(queue.resolve(parkedSecond.id, 'allow'), { ok: true })
+  assert.equal((await second).scope, 'skip')
+  assert.equal(queue.isSessionAllowed({ sessionId: 's1', tool: 'pwsh', ruleIds: ['VG-DEL-06'] }), false)
+})
+
 test('quarantine: wildcard and root-like targets are refused, not moved', () => {
   const { config } = testConfig()
   const quarantine = createQuarantine(config)
@@ -1684,7 +1774,7 @@ test('quarantine route: list returns rows and restore maps failure codes to stat
   assert.equal(listed.payload.ok, true)
   assert.equal(listed.payload.entries.length, 1)
   // The page gets identity/recovery fields only, never hashes or deny reasons.
-  assert.deepEqual(Object.keys(listed.payload.entries[0]).sort(), ['bytes', 'createdAt', 'id', 'kind', 'originalPath'])
+  assert.deepEqual(Object.keys(listed.payload.entries[0]).sort(), ['bytes', 'createdAt', 'id', 'kind', 'mode', 'originalPath'])
   assert.equal(listed.payload.quarantine.count, 1)
 
   const missingId = await call({ action: 'restore' })

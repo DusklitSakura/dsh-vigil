@@ -14,12 +14,13 @@ import { formatBytes } from './util.js'
 /**
  * Project one manifest entry onto the browser-safe fields.
  * @param {any} entry
- * @returns {{ id: string|null, kind: string|null, originalPath: string|null, bytes: number, createdAt: string|null }}
+ * @returns {{ id: string|null, kind: string|null, mode: 'blocked'|'backup', originalPath: string|null, bytes: number, createdAt: string|null }}
  */
 export function quarantineEntryView(entry) {
   return {
     id: typeof entry?.id === 'string' ? entry.id : null,
     kind: typeof entry?.kind === 'string' ? entry.kind : null,
+    mode: entry?.mode === 'backup' ? 'backup' : 'blocked',
     originalPath: typeof entry?.originalPath === 'string' ? entry.originalPath : null,
     bytes: Number(entry?.bytes) || 0,
     createdAt: typeof entry?.createdAt === 'string' ? entry.createdAt : null,

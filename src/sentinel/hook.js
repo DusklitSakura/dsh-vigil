@@ -32,7 +32,7 @@ import { summarizeArguments, redactSecrets } from '../audit-log.js'
 import { scanPluginDirectory } from '../audit/scan.js'
 import { resolveLocalInstallTarget, summarizeInstallScan } from '../audit/install-scan.js'
 import { markToolGated, evidenceCode } from '../install-gate.js'
-import { getHomeDir, resolvePath, truncate } from '../util.js'
+import { getHomeDir, pathKey, resolvePath, truncate } from '../util.js'
 import { inspectSelfProtection } from './guard.js'
 import {
   commandTextOf,
@@ -410,6 +410,97 @@ export function createInterceptor(options) {
                     ? `调用已取消，待确认请求随之撤销：${detail}`
                     : `你在对话内拒绝了这次调用：${detail}`
             }
+          }
+        }
+      }
+
+      // 5. An allowed `ask` deletion is still backed up before it runs, so a
+      //    misjudged "allow" stays recoverable. If the copy fails, ask once
+      //    more (retry / skip / cancel) instead of silently losing the data.
+      if (
+        finalKind === 'allow'
+        && approvalMeta?.action === 'allow'
+        && config?.deleteGuard?.backupApproved !== false
+        && options.quarantine?.enabled
+        && assessment?.intent?.isDelete === true
+        && assessment.intent.deleteKind !== 'truncate'
+        && Array.isArray(assessment?.targets)
+        && assessment.targets.length > 0
+      ) {
+        const capturable = assessment.targets.filter(target =>
+          target.resolvedPath
+          && !target.hasGlob
+          && !target.rootLike
+          && (target.level === 'low' || target.level === 'medium')
+          && !target.withinQuarantine
+          && pathKey(target.resolvedPath) !== pathKey(cwd),
+        )
+        if (capturable.length > 0) {
+          const backupContext = {
+            tool: toolName,
+            session: sessionId,
+            reason: reasonText ?? '',
+            ruleIds: dedupedRuleIds,
+          }
+          let backup = options.quarantine.captureCopy(capturable, backupContext)
+          /** @type {boolean} */
+          let backupSkipped = false
+          if (backup.skipped.length > 0) {
+            const failure = backup.skipped[0]?.error ?? '未知错误'
+            const failureNote = `备份到隔离区失败：${failure}`
+            const approval = options.approval
+            if (approval && config?.notify?.inlineApproval !== false) {
+              const detail = (() => {
+                try {
+                  if (typeof command === 'string' && command.trim() !== '') return truncate(redactSecrets(command), 600)
+                  const summary = summarizeArgsSafe(args, config).summary
+                  return summary ? truncate(summary, 600) : null
+                } catch {
+                  return null
+                }
+              })()
+              const outcome = await approval.request({
+                tool: toolName,
+                command: detail,
+                reason: failureNote,
+                ruleIds: dedupedRuleIds,
+                sessionId,
+                purpose: 'backup-failed',
+              })
+              if (outcome.action === 'deny') {
+                finalKind = 'deny'
+                reasonText = `${failureNote}；已按你的选择取消删除`
+              } else if (outcome.scope === 'retry') {
+                backup = options.quarantine.captureCopy(capturable, backupContext)
+                if (backup.skipped.length > 0) {
+                  finalKind = 'deny'
+                  reasonText = `${failureNote}；重试仍失败，已取消删除（${backup.skipped[0]?.error ?? '未知错误'}）`
+                }
+              } else {
+                backupSkipped = true
+              }
+            } else {
+              finalKind = 'deny'
+              reasonText = `${failureNote}；宿主没有对话内审批，已按 fail-closed 取消删除`
+            }
+          }
+          if (finalKind === 'allow' && backup.quarantined.length > 0) {
+            reasonText = `${reasonText ?? ''}（已备份 ${backup.quarantined.length} 项到隔离区，可恢复）`.trim()
+            try {
+              audit?.record({
+                kind: 'quarantine',
+                event: 'backup',
+                tool: toolName,
+                session: sessionId,
+                decision: 'allow',
+                ruleIds: dedupedRuleIds,
+                reason: `允许删除前备份 ${backup.quarantined.length} 项`,
+              })
+            } catch {
+              // audit failures never change the decision
+            }
+          } else if (finalKind === 'allow' && backupSkipped) {
+            reasonText = `${reasonText ?? ''}（备份失败，按你的选择未备份继续删除）`.trim()
           }
         }
       }

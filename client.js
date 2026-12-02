@@ -230,6 +230,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelProjectRoot: '把项目根按高风险处理',      labelProjectRootPath: '工作区目录',
       hintProjectRootPath: '相对删除目标与“项目根”保护的基准；留空时自动判断（宿主进程在 Harness 主目录内则不猜测）',
       labelObserveScale: '累计本会话删除规模',
+      labelBackupApproved: '允许后备份到隔离区',
+      hintBackupApproved: '询问后你点了允许的删除，会先把可还原的目标复制进隔离区再执行；备份失败会再询问（重试 / 不备份继续 / 取消）。',
       labelSentinelEnabled: '运行时检查',
       labelCredentialReads: '读取凭证材料',
       hintCredentialReads: '.ssh、.aws、.npmrc、.env、*.pem 等',
@@ -353,10 +355,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       promptCommandLabel: '命令',
       promptEvidenceLabel: '命中代码',
       promptAdvice: '建议',
+      promptAdviceBackup: '先排查失败原因（空间不足、文件被占用、权限）。能承受丢失就选「不备份继续删除」，否则选「取消删除」。',
       promptAdviceRisky: '建议拒绝。确认命令与目标确实是你本意后，再选择「允许一次」。',
       promptAdviceGeneric: '建议先确认来源与影响；不确定时选「拒绝」，确认后可选「允许一次」。',
       promptReason: '原因',
       promptAllowOnce: '允许一次',
+      promptRetryBackup: '重试备份',
+      promptSkipBackup: '不备份继续删除',
+      promptCancelDelete: '取消删除',
       promptAllow: '允许（本会话）',
       inlineAlwaysAllow: '始终允许',
       inlineDenyHint: '点击立即拒绝本次调用',
@@ -437,6 +443,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       quarantineLoadFailed: '读取隔离条目失败',
       quarantineKindFile: '文件',
       quarantineKindDirectory: '目录',
+      quarantineModeBackup: '备份',
+      quarantineModeBlocked: '拦截',
       quarantineRestore: '恢复',
       quarantineRestoreBusy: '恢复中…',
       quarantineRestoreForce: '强制恢复',
@@ -625,6 +633,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelProjectRootPath: 'Workspace directory',
       hintProjectRootPath: 'Base for relative delete targets and the project-root guard; empty means auto-detect (the host cwd inside the Harness home is not guessed).',
       labelObserveScale: 'Meter accumulated session deletions',
+      labelBackupApproved: 'Back up allowed deletions',
+      hintBackupApproved: 'An allowed `ask` deletion is copied into the quarantine before it runs; if the copy fails, ask again (retry / skip / cancel).',
       labelSentinelEnabled: 'Runtime checks',
       labelCredentialReads: 'Credential material access',
       hintCredentialReads: '.ssh, .aws, .npmrc, .env, *.pem, …',
@@ -748,10 +758,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       promptCommandLabel: 'Command',
       promptEvidenceLabel: 'Flagged code',
       promptAdvice: 'Advice',
+      promptAdviceBackup: 'Check why the copy failed first (space, locks, permissions). Delete without backup only if you can lose the data; otherwise cancel.',
       promptAdviceRisky: 'Recommend denying. Choose "Allow once" only after confirming the command and target are yours.',
       promptAdviceGeneric: 'Confirm the source and impact first; deny if unsure, allow once only after checking.',
       promptReason: 'Reason',
       promptAllowOnce: 'Allow once',
+      promptRetryBackup: 'Retry backup',
+      promptSkipBackup: 'Delete without backup',
+      promptCancelDelete: 'Cancel deletion',
       promptAllow: 'Allow (this session)',
       inlineAlwaysAllow: 'Always allow',
       inlineDenyHint: 'Click to deny this call now',
@@ -832,6 +846,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       quarantineLoadFailed: 'Could not load quarantined entries',
       quarantineKindFile: 'file',
       quarantineKindDirectory: 'dir',
+      quarantineModeBackup: 'backup',
+      quarantineModeBlocked: 'blocked',
       quarantineRestore: 'Restore',
       quarantineRestoreBusy: 'Restoring…',
       quarantineRestoreForce: 'Restore anyway',
@@ -917,6 +933,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           { path: 'deleteGuard.includeProjectRootAsHigh', type: 'switch', labelKey: 'labelProjectRoot' },
           { path: 'deleteGuard.projectRoot', type: 'text', labelKey: 'labelProjectRootPath', hintKey: 'hintProjectRootPath' },
           { path: 'deleteGuard.observeScale', type: 'switch', labelKey: 'labelObserveScale' },
+        { path: 'deleteGuard.backupApproved', type: 'switch', labelKey: 'labelBackupApproved', hintKey: 'hintBackupApproved' },
         ],
       },
       {
@@ -1732,6 +1749,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           : null,
         h('span', { className: 'dsh-vigil-quarantine-kind' },
           entry?.kind === 'directory' ? t('quarantineKindDirectory') : t('quarantineKindFile')),
+        h('span', { className: 'dsh-vigil-quarantine-mode', 'data-mode': entry?.mode === 'backup' ? 'backup' : 'blocked' },
+          entry?.mode === 'backup' ? t('quarantineModeBackup') : t('quarantineModeBlocked')),
         h('span', { className: 'dsh-vigil-quarantine-path', title: path }, path),
         h('span', { className: 'dsh-vigil-quarantine-size' }, formatBytes(entry?.bytes)),
         h('span', { className: 'dsh-vigil-quarantine-time' }, stampOf(entry?.createdAt)),
@@ -2207,6 +2226,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 
     /** One-line recommendation shown in the approval card. */
     function approvalAdvice(entry, t) {
+      if (entry?.purpose === 'backup-failed') return t('promptAdviceBackup')
       return approvalRisky(entry) ? t('promptAdviceRisky') : t('promptAdviceGeneric')
     }
 
@@ -2608,6 +2628,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       // "知道了" (the header close button) hides this one request until the host
       // resolves or expires it; a different request opens the card again.
       if (dismissedId === active.id) return null
+      // Second prompt after an allowed delete could not be backed up.
+      const backupPrompt = active.purpose === 'backup-failed'
       const expires = Date.parse(active.expiresAt)
       const remaining = Number.isFinite(expires) ? Math.max(0, Math.ceil((expires - now) / 1000)) : 0
       const illustrationName = approvalRisky(active) ? 'warning' : 'notice'
@@ -2688,30 +2710,37 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               active.session ? t('promptSource').replace('{session}', String(active.session).slice(0, 16)) : null,
               pending.length > 1 ? t('promptMore').replace('{count}', String(pending.length - 1)) : null,
               active.session && allowSessionConfirm ? t('promptAllowHint') : null,
-              active.session ? t('promptSessionHint') : null,
+              active.session && !backupPrompt ? t('promptSessionHint') : null,
               failed ? t('promptFailed') : null,
             ].filter(Boolean).join(' · ')),
         ),
         h('div', { className: 'dsh-vigil-dialog-footer' },
-          h('button', { type: 'button', className: 'dsh-vigil-dialog-button', disabled: busy, onClick: () => send('allow-once') }, t('promptAllowOnce')),
+          h('button', { type: 'button', className: 'dsh-vigil-dialog-button', disabled: busy, onClick: () => send('allow-once') }, backupPrompt ? t('promptRetryBackup') : t('promptAllowOnce')),
           // "Allow (this session)" remembers a `<tool>|<rules>` signature per
           // session. An install raised by the plugin page has no session, so the
           // button would promise a memory that cannot be kept: hide it.
-          active.session
+          backupPrompt
             ? h('button', {
               type: 'button',
-              className: allowSessionConfirm ? 'dsh-vigil-dialog-button dsh-vigil-dialog-button-armed' : 'dsh-vigil-dialog-button',
+              className: 'dsh-vigil-dialog-button',
               disabled: busy,
-              onClick: () => {
-                if (allowSessionConfirm) {
-                  setAllowSessionConfirm(false)
-                  send('allow')
-                } else {
-                  setAllowSessionConfirm(true)
-                }
-              },
-            }, allowSessionConfirm ? t('promptAllowConfirm') : t('promptAllow'))
-            : null,
+              onClick: () => send('allow'),
+            }, t('promptSkipBackup'))
+            : active.session
+              ? h('button', {
+                type: 'button',
+                className: allowSessionConfirm ? 'dsh-vigil-dialog-button dsh-vigil-dialog-button-armed' : 'dsh-vigil-dialog-button',
+                disabled: busy,
+                onClick: () => {
+                  if (allowSessionConfirm) {
+                    setAllowSessionConfirm(false)
+                    send('allow')
+                  } else {
+                    setAllowSessionConfirm(true)
+                  }
+                },
+              }, allowSessionConfirm ? t('promptAllowConfirm') : t('promptAllow'))
+              : null,
 
           h('button', {
             type: 'button',
@@ -2719,7 +2748,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             disabled: busy,
             'data-autofocus': true,
             onClick: () => send('deny'),
-          }, t('promptDeny')),
+          }, backupPrompt ? t('promptCancelDelete') : t('promptDeny')),
         ),
         h('div', { className: 'dsh-vigil-dialog-timeout-row' },
           h('span', {
@@ -3212,38 +3241,50 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 className: 'dsh-vigil-button',
                 disabled: pendingBusy,
                 onClick: () => answerPending('allow-once'),
-              }, t('promptAllowOnce')),
+              }, activePending.purpose === 'backup-failed' ? t('promptRetryBackup') : t('promptAllowOnce')),
               // Same rule as the dialog: without a session there is nothing to
-              // remember, so no always-allow affordance.
-              activePending.session
+              // remember, so no always-allow affordance. The backup-failed
+              // prompt always offers "delete without backup" instead.
+              activePending.purpose === 'backup-failed'
                 ? h('button', {
                   type: 'button',
-                  className: inlineAlwaysConfirm ? 'dsh-vigil-button dsh-vigil-button-armed' : 'dsh-vigil-button',
+                  className: 'dsh-vigil-button',
                   disabled: pendingBusy,
-                  title: t('promptAllowHint'),
-                  onClick: () => {
-                    if (inlineAlwaysConfirm) {
-                      setInlineAlwaysConfirm(false)
-                      answerPending('allow')
-                    } else {
-                      setInlineAlwaysConfirm(true)
-                    }
-                  },
-                }, inlineAlwaysConfirm ? t('promptAllowConfirm') : t('inlineAlwaysAllow'))
-                : null),
+                  onClick: () => answerPending('allow'),
+                }, t('promptSkipBackup'))
+                : activePending.session
+                  ? h('button', {
+                    type: 'button',
+                    className: inlineAlwaysConfirm ? 'dsh-vigil-button dsh-vigil-button-armed' : 'dsh-vigil-button',
+                    disabled: pendingBusy,
+                    title: t('promptAllowHint'),
+                    onClick: () => {
+                      if (inlineAlwaysConfirm) {
+                        setInlineAlwaysConfirm(false)
+                        answerPending('allow')
+                      } else {
+                        setInlineAlwaysConfirm(true)
+                      }
+                    },
+                  }, inlineAlwaysConfirm ? t('promptAllowConfirm') : t('inlineAlwaysAllow'))
+                  : null),
             h('button', {
               type: 'button',
               className: 'dsh-vigil-inline-countdown dsh-vigil-inline-deny',
               'data-urgent': pendingRemaining <= 10 ? 'true' : undefined,
               disabled: pendingBusy,
               title: t('inlineDenyHint'),
-              'aria-label': pendingRemaining > 0
-                ? `${t('promptDeny')}：${t('promptCountdownDeny').replace('{seconds}', String(pendingRemaining))}`
-                : t('promptDeny'),
+              'aria-label': activePending.purpose === 'backup-failed'
+                ? t('promptCancelDelete')
+                : pendingRemaining > 0
+                  ? `${t('promptDeny')}：${t('promptCountdownDeny').replace('{seconds}', String(pendingRemaining))}`
+                  : t('promptDeny'),
               onClick: () => answerPending('deny'),
-            }, pendingRemaining > 0
-              ? t('promptCountdownDeny').replace('{seconds}', String(pendingRemaining))
-              : t('promptCountdownNow')),
+            }, activePending.purpose === 'backup-failed'
+              ? t('promptCancelDelete')
+              : pendingRemaining > 0
+                ? t('promptCountdownDeny').replace('{seconds}', String(pendingRemaining))
+                : t('promptCountdownNow')),
             pendingError ? h('span', { className: 'dsh-vigil-error dsh-vigil-inline-error' }, t('dockAlwaysAllowFailed')) : null,
           )
           : null,
@@ -5005,6 +5046,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-quarantine-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l1); font-size: 12px; line-height: 18px; }
 .dsh-vigil-quarantine-item:last-child { border-bottom: none; }
 .dsh-vigil-quarantine-kind { flex: none; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-1); }
+.dsh-vigil-quarantine-mode { flex: none; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-bg-layer-1); }
+.dsh-vigil-quarantine-mode[data-mode='backup'] { color: var(--dsw-alias-label-brand, var(--dsw-alias-brand-primary, #2563eb)); }
 .dsh-vigil-quarantine-path { flex: 1; min-width: 0; font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 11px; color: var(--dsw-alias-label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-vigil-quarantine-size, .dsh-vigil-quarantine-time { flex: none; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-variant-numeric: tabular-nums; }
 .dsh-vigil-quarantine-item .dsh-vigil-button { flex: none; height: 24px; padding: 0 10px; font-size: 12px; }

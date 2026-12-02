@@ -151,6 +151,7 @@ export async function buildRuntime(plain, deps) {
     sage,
     integrity,
     approval: deps.approval ?? null,
+    quarantine,
     logger,
     isDisabled: deps.isDisabled,
     cwd: baseCwd,

@@ -92,6 +92,7 @@ export function createApprovalQueue(options = {}) {
       ruleIds: Array.isArray(input.ruleIds) ? [...new Set(input.ruleIds)] : [],
       sage: input.sage ?? null,
       sessionId: input.sessionId ?? null,
+      purpose: typeof input.purpose === 'string' ? input.purpose : null,
       createdAt: nowIso(),
       expiresAt: new Date(Date.now() + Math.max(5_000, Number(getTimeoutMs()) || DEFAULT_TIMEOUT_MS)).toISOString(),
     }
@@ -99,7 +100,7 @@ export function createApprovalQueue(options = {}) {
 
   /**
    * Park one decision and wait for the page's answer.
-   * @param {{ tool: string, command?: string|null, reason?: string, ruleIds?: string[], sage?: any, sessionId?: string|null, signal?: AbortSignal }} input
+   * @param {{ tool: string, command?: string|null, reason?: string, ruleIds?: string[], sage?: any, sessionId?: string|null, purpose?: string|null, signal?: AbortSignal }} input
    * @returns {Promise<{ action: 'allow'|'deny', scope: string, id: string, tool: string, ruleIds: string[] }>}
    */
   function request(input) {
@@ -176,6 +177,24 @@ export function createApprovalQueue(options = {}) {
   function resolve(id, action) {
     const entry = pending.get(id)
     if (!entry) return { ok: false, error: 'unknown-or-expired' }
+    if (entry.purpose === 'backup-failed') {
+      // Second prompt after a failed backup copy: allow-once = retry the copy,
+      // allow = skip the backup and delete anyway, deny = cancel the deletion.
+      // Never remembered for the session: the choice is per deletion.
+      if (action === 'allow-once') {
+        entry.finish('allow', 'retry')
+        return { ok: true }
+      }
+      if (action === 'allow') {
+        entry.finish('allow', 'skip')
+        return { ok: true }
+      }
+      if (action === 'deny') {
+        entry.finish('deny', 'user')
+        return { ok: true }
+      }
+      return { ok: false, error: 'invalid-action' }
+    }
     if (action === 'allow-once') {
       entry.finish('allow', 'once')
       return { ok: true }
@@ -271,6 +290,7 @@ export function createApprovalQueue(options = {}) {
       ruleIds: entry.ruleIds,
       sage: entry.sage,
       session: entry.sessionId,
+      purpose: entry.purpose ?? null,
       createdAt: entry.createdAt,
       expiresAt: entry.expiresAt,
     }))

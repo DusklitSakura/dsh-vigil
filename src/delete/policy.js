@@ -389,6 +389,10 @@ export function createDeletePolicy(config, options = {}) {
     const reasons = []
     /** @type {string[]} */
     const extraNotes = []
+    /** @type {{ isDelete: boolean, deleteKind: string|null }} */
+    const intentInfo = intent && intent.isDelete === true
+      ? { isDelete: true, deleteKind: typeof intent.deleteKind === 'string' ? intent.deleteKind : null }
+      : { isDelete: false, deleteKind: null }
     /** @type {Array<{ raw: string, resolvedPath: string|null, level: TargetLevel, label: string, hasGlob: boolean, rootLike: boolean, withinQuarantine: boolean }>} */
     const targets = (intent?.targets ?? []).map(target => {
       const resolvedPath = typeof target?.resolvedPath === 'string' ? target.resolvedPath : null
@@ -414,10 +418,10 @@ export function createDeletePolicy(config, options = {}) {
     let kind = /** @type {'allow'|'ask'|'deny'} */ ('allow')
 
     if (!intent || intent.isDelete !== true) {
-      return baseAssessment(kind, null, ruleIds, reasons, targets, null, null, extraNotes)
+      return { ...baseAssessment(kind, null, ruleIds, reasons, targets, null, null, extraNotes), intent: intentInfo }
     }
     if (intent.dryRun) {
-      return baseAssessment('allow', null, ruleIds, ['dry-run 调用不会真正删除'], targets, null, null, extraNotes)
+      return { ...baseAssessment('allow', null, ruleIds, ['dry-run 调用不会真正删除'], targets, null, null, extraNotes), intent: intentInfo }
     }
 
     /** @type {{ files: number, bytes: number, filesAtLeast: boolean, bytesAtLeast: boolean } | null} */
@@ -592,7 +596,7 @@ export function createDeletePolicy(config, options = {}) {
       if (session.samples.length > 50) session.samples.shift()
     }
 
-    return baseAssessment(kind, reasons.join('；') || null, ruleIds, reasons, targets, scale, quarantineResult, extraNotes, session)
+    return { ...baseAssessment(kind, reasons.join('；') || null, ruleIds, reasons, targets, scale, quarantineResult, extraNotes, session), intent: intentInfo }
   }
 
   return {

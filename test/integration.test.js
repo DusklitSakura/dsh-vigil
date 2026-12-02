@@ -204,6 +204,152 @@ test('pre-execute: denies a critical-root recursive delete and quarantines nothi
   }
 })
 
+test('pre-execute: an allowed recursive delete is backed up before the command runs', async () => {
+  const home = isolatedHome()
+  try {
+    const { config } = resolveConfig({})
+    const quarantine = createQuarantine(config)
+    const policy = createDeletePolicy(config, { cwd: home.root, quarantine })
+    const victim = join(home.root, 'victim')
+    mkdirSync(victim, { recursive: true })
+    writeFileSync(join(victim, 'a.txt'), 'a')
+    writeFileSync(join(victim, 'b.txt'), 'b')
+    const approvals = []
+    const interceptor = createInterceptor({
+      config,
+      audit: { record() {} },
+      policy,
+      quarantine,
+      sage: { ready: false, evaluate: async () => null },
+      cwd: home.root,
+      approval: {
+        isSessionAllowed: () => false,
+        isSessionAlwaysAllowed: () => false,
+        request: async input => {
+          approvals.push(input)
+          return { action: 'allow', scope: 'once' }
+        },
+      },
+    })
+    let nextCalled = false
+    const decision = await interceptor.handlePreExecute(
+      { name: 'pwsh', arguments: { command: `rm -rf "${victim}"` } },
+      async () => {
+        nextCalled = true
+        return { kind: 'allow' }
+      },
+    )
+    assert.equal(decision.kind, 'allow')
+    assert.equal(nextCalled, true)
+    assert.equal(approvals.length, 1)
+    assert.ok(existsSync(victim), 'backup must copy, not move, the allowed target')
+    const entries = quarantine.entries()
+    assert.equal(entries.length, 1)
+    assert.equal(entries[0].mode, 'backup')
+    assert.equal(entries[0].originalPath, victim)
+  } finally {
+    home.restore()
+  }
+})
+
+test('pre-execute: backup failure asks again and a failed retry cancels the deletion', async () => {
+  const home = isolatedHome()
+  try {
+    const { config } = resolveConfig({})
+    const policy = createDeletePolicy(config, { cwd: home.root })
+    const victim = join(home.root, 'victim2')
+    mkdirSync(victim, { recursive: true })
+    writeFileSync(join(victim, 'a.txt'), 'a')
+    const failingQuarantine = {
+      enabled: true,
+      captureCopy: () => ({ quarantined: [], skipped: [{ originalPath: victim, error: '磁盘空间不足' }] }),
+    }
+    const requests = []
+    const outcomes = [
+      { action: 'allow', scope: 'once' },
+      { action: 'allow-once', scope: 'retry' },
+    ]
+    const interceptor = createInterceptor({
+      config,
+      audit: { record() {} },
+      policy,
+      quarantine: failingQuarantine,
+      sage: { ready: false, evaluate: async () => null },
+      cwd: home.root,
+      approval: {
+        isSessionAllowed: () => false,
+        isSessionAlwaysAllowed: () => false,
+        request: async input => {
+          requests.push(input)
+          return outcomes.shift() ?? { action: 'deny', scope: 'user' }
+        },
+      },
+    })
+    let nextCalled = false
+    const decision = await interceptor.handlePreExecute(
+      { name: 'pwsh', arguments: { command: `rm -rf "${victim}"` } },
+      async () => {
+        nextCalled = true
+        return { kind: 'allow' }
+      },
+    )
+    assert.equal(requests.length, 2)
+    assert.equal(requests[1].purpose, 'backup-failed')
+    assert.match(requests[1].reason, /磁盘空间不足/)
+    assert.equal(decision.kind, 'deny')
+    assert.match(decision.reason, /重试仍失败|取消删除/)
+    assert.equal(nextCalled, false)
+  } finally {
+    home.restore()
+  }
+})
+
+test('pre-execute: choosing "delete without backup" lets the allowed deletion run', async () => {
+  const home = isolatedHome()
+  try {
+    const { config } = resolveConfig({})
+    const policy = createDeletePolicy(config, { cwd: home.root })
+    const victim = join(home.root, 'victim3')
+    mkdirSync(victim, { recursive: true })
+    writeFileSync(join(victim, 'a.txt'), 'a')
+    const failingQuarantine = {
+      enabled: true,
+      captureCopy: () => ({ quarantined: [], skipped: [{ originalPath: victim, error: '磁盘空间不足' }] }),
+    }
+    const outcomes = [
+      { action: 'allow', scope: 'once' },
+      { action: 'allow', scope: 'skip' },
+    ]
+    const records = []
+    const interceptor = createInterceptor({
+      config,
+      audit: { record: entry => records.push(entry) },
+      policy,
+      quarantine: failingQuarantine,
+      sage: { ready: false, evaluate: async () => null },
+      cwd: home.root,
+      approval: {
+        isSessionAllowed: () => false,
+        isSessionAlwaysAllowed: () => false,
+        request: async () => outcomes.shift() ?? { action: 'deny', scope: 'user' },
+      },
+    })
+    let nextCalled = false
+    const decision = await interceptor.handlePreExecute(
+      { name: 'pwsh', arguments: { command: `rm -rf "${victim}"` } },
+      async () => {
+        nextCalled = true
+        return { kind: 'allow' }
+      },
+    )
+    assert.equal(decision.kind, 'allow')
+    assert.equal(nextCalled, true)
+    assert.ok(records.some(entry => String(entry.reason ?? '').includes('未备份')), 'the allowed call records the skipped backup')
+  } finally {
+    home.restore()
+  }
+})
+
 test('pre-execute: wildcard deletion asks (approval channel decides)', async () => {
   const home = isolatedHome()
   try {

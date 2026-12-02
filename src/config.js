@@ -114,6 +114,7 @@ export const DEFAULT_CONFIG = Object.freeze({
      */
     projectRoot: '',
     observeScale: true,
+  backupApproved: true,
   },
   sage: {
     enabled: false,
@@ -445,6 +446,7 @@ function validateIntegers(config, warnings) {
     [config.auditLog.enabled, 'auditLog.enabled'],
     [config.tools.enabled, 'tools.enabled'],
     [config.quarantine.enabled, 'quarantine.enabled'],
+    [config.deleteGuard.backupApproved, 'deleteGuard.backupApproved'],
     [config.notify.enabled, 'notify.enabled'],
     [config.notify.includeAsk, 'notify.includeAsk'],
     [config.notify.inlineApproval, 'notify.inlineApproval'],

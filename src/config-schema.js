@@ -93,6 +93,7 @@ function buildSchema(schema) {
     includeProjectRootAsHigh: flag(true).volatile(),
     projectRoot: text('').volatile().description('相对删除目标与项目根保护使用的工作区目录（留空自动判断）'),
     observeScale: flag(true).volatile().description('累计会话删除规模'),
+  backupApproved: flag(true).volatile().description('询问后允许的删除先备份到隔离区再执行'),
   })
 
   /** Optional Sage engine adapter settings. */
