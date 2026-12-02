@@ -445,6 +445,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelAiAuditMaxBytes: '单次最多字节数',
       labelAiAuditMaxBytesUnit: '单次最多字节数（KB）',
       installOobeTitle: '安装设置：安全策略',
+      oobeWelcomeTitle: '首次设置守夜人',
+      oobeWelcomeSummary: '选择安全策略与可选的 AI 审计；完成后不再自动弹出，随时可在设置里修改。',
       installOobeNote: '这些会写入守夜人设置，之后可在 设置 → 守夜人 修改。',
       installOobeQuarantine: '启用隔离区',
       installOobeInlineApproval: '对话内直接审批',
@@ -978,6 +980,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelAiAuditMaxBytes: 'Max bytes per scan',
       labelAiAuditMaxBytesUnit: 'Max bytes per scan (KB)',
       installOobeTitle: 'Install setup: safety policy',
+      oobeWelcomeTitle: 'Set up Vigil',
+      oobeWelcomeSummary: 'Choose a safety policy and optional AI audit; the wizard stops popping up afterwards and stays editable in Settings.',
       installOobeNote: 'These values are written to the Vigil settings; change them later in Settings → Vigil.',
       installOobeQuarantine: 'Enable quarantine',
       installOobeInlineApproval: 'Inline approval in chat',
@@ -5322,12 +5326,17 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const { data } = useFeed()
       const [alerts, setAlerts] = React.useState([])
       const [oobeDismissed, setOobeDismissed] = React.useState(false)
+      // First run after install/update: show the wizard even when no fresh
+      // install audit exists. Reinstalling the same version produces no audit,
+      // so tying the OOBE only to install alerts left it unreachable.
+      const needsOobe = !oobeDismissed && data?.oobeDone !== true
       const [busy, setBusy] = React.useState(false)
       const [message, setMessage] = React.useState(null)
       const seenRef = React.useRef(null)
-      const modalRef = useModalFocus(alerts.length > 0, () => {
+      const modalRef = useModalFocus(alerts.length > 0 || needsOobe, () => {
         setAlerts([])
         setMessage(null)
+        setOobeDismissed(true)
       })
 
       React.useEffect(() => {
@@ -5374,16 +5383,17 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         })()
       }
 
-      if (alerts.length === 0) return null
+      if (alerts.length === 0 && !needsOobe) return null
       const close = () => {
         setAlerts([])
         setMessage(null)
+        setOobeDismissed(true)
       }
       const dialog = h('div', {
         className: 'dsh-vigil-modal-overlay',
         role: 'dialog',
         'aria-modal': 'true',
-        'aria-label': t('installDialogTitle'),
+        'aria-label': alerts.length > 0 ? t('installDialogTitle') : t('oobeWelcomeTitle'),
         ref: modalRef,
         onMouseDown: event => {
           if (event.target === event.currentTarget) close()
@@ -5403,49 +5413,54 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             name: alerts.some(audit => (Number(audit?.blockers) || 0) > 0) ? 'warning' : 'notice',
           }),
           h('div', { className: 'dsh-vigil-modal-titles' },
-            h('h3', { className: 'dsh-vigil-modal-title' }, t('installDialogTitle')),
-            h('p', { className: 'dsh-vigil-modal-subtitle', title: t('installDialogSummary') }, t('installDialogSummary')),
-            h('p', { className: 'dsh-vigil-modal-scan-note', title: t('installDialogScanNote') },
-              h('svg', {
-                className: 'dsh-vigil-modal-scan-icon',
-                viewBox: '0 0 16 16',
-                width: 11,
-                height: 11,
-                'aria-hidden': true,
-              },
-              h('path', { d: 'M8 1.5 13.5 4v4.2c0 3-2.2 5.3-5.5 6.3-3.3-1-5.5-3.3-5.5-6.3V4L8 1.5Z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2 }),
-              h('path', { d: 'm5.7 8 1.6 1.6 3-3.3', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round' })),
-              h('span', { className: 'dsh-vigil-modal-scan-text' }, t('installDialogScanNote')))),
+            h('h3', { className: 'dsh-vigil-modal-title' }, alerts.length > 0 ? t('installDialogTitle') : t('oobeWelcomeTitle')),
+            h('p', { className: 'dsh-vigil-modal-subtitle', title: alerts.length > 0 ? t('installDialogSummary') : t('oobeWelcomeSummary') },
+              alerts.length > 0 ? t('installDialogSummary') : t('oobeWelcomeSummary')),
+            alerts.length > 0
+              ? h('p', { className: 'dsh-vigil-modal-scan-note', title: t('installDialogScanNote') },
+                h('svg', {
+                  className: 'dsh-vigil-modal-scan-icon',
+                  viewBox: '0 0 16 16',
+                  width: 11,
+                  height: 11,
+                  'aria-hidden': true,
+                },
+                h('path', { d: 'M8 1.5 13.5 4v4.2c0 3-2.2 5.3-5.5 6.3-3.3-1-5.5-3.3-5.5-6.3V4L8 1.5Z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2 }),
+                h('path', { d: 'm5.7 8 1.6 1.6 3-3.3', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round' })),
+                h('span', { className: 'dsh-vigil-modal-scan-text' }, t('installDialogScanNote')))
+              : null),
           h('button', { type: 'button', className: 'dsh-vigil-icon-button', 'aria-label': t('auditClose'), title: t('auditClose'), 'data-autofocus': true, onClick: close },
             h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true },
               h('path', { d: 'M4 4 12 12 M12 4 4 12', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))),
         ),
         h('div', { className: 'dsh-vigil-modal-body dsh-vigil-modal-body-fill dsh-vigil-install-modal-body' },
-          !oobeDismissed && data?.oobeDone !== true
+          needsOobe
             ? h(InstallOobe, {
               t,
-              audit: alerts[alerts.length - 1],
+              audit: alerts.length > 0 ? alerts[alerts.length - 1] : undefined,
               configured: data?.aiAudit,
               onMessage: setMessage,
               onChanged: () => { void refreshFeed() },
               onDone: () => { setOobeDismissed(true); void refreshFeed() },
             })
             : null,
-          h('div', { className: 'dsh-vigil-install-section' },
-            h('div', { className: 'dsh-vigil-install-section-head' },
-              h('span', { className: 'dsh-vigil-install-section-title' },
-                t('installAuditSectionTitle').replace('{count}', String(alerts.length)))),
-            h('ul', { className: 'dsh-vigil-install-list' }, alerts.slice().reverse().map(audit => h(InstallAuditRow, {
-              key: `${audit.name}-${audit.version ?? ''}-${audit.at}`,
-              audit,
-              t,
-              onRescan: rescan,
-              busy,
-            })))),
+          alerts.length > 0
+            ? h('div', { className: 'dsh-vigil-install-section' },
+              h('div', { className: 'dsh-vigil-install-section-head' },
+                h('span', { className: 'dsh-vigil-install-section-title' },
+                  t('installAuditSectionTitle').replace('{count}', String(alerts.length)))),
+              h('ul', { className: 'dsh-vigil-install-list' }, alerts.slice().reverse().map(audit => h(InstallAuditRow, {
+                key: `${audit.name}-${audit.version ?? ''}-${audit.at}`,
+                audit,
+                t,
+                onRescan: rescan,
+                busy,
+              }))))
+            : null,
         ),
         h('div', { className: 'dsh-vigil-modal-foot dsh-vigil-install-modal-foot' },
           message ? h('span', { className: 'dsh-vigil-dock-count dsh-vigil-install-modal-message', role: 'status' }, message) : null,
-          h('button', { type: 'button', className: 'dsh-vigil-button', onClick: close }, t('installLater')),
+          h('button', { type: 'button', className: 'dsh-vigil-button', onClick: close }, alerts.length > 0 ? t('installLater') : t('auditClose')),
         ),
       ))
       return typeof createPortal === 'function' ? createPortal(dialog, document.body) : dialog
