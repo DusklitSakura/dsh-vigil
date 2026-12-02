@@ -44,6 +44,7 @@ const MAX_AUDITS = 12
  */
 export function createInstallWatcher(options = {}) {
   const record = options.record
+  const onAudit = typeof options.onAudit === 'function' ? options.onAudit : null
   const logger = options.logger
   const scan = options.scan ?? scanPluginDirectory
   const dshHome = options.dshHome ?? (process.env.DSH_HOME || join(homedir(), '.dsh'))
@@ -219,6 +220,8 @@ export function createInstallWatcher(options = {}) {
       name: entry.name,
       version: located.version,
       profile: basename(entry.profileDir),
+      /** Absolute package directory; the settings page uses it for AI audit. */
+      dir: located.dir,
       at: new Date().toISOString(),
       scanReason,
       blockers: summary.blockers,
@@ -232,6 +235,11 @@ export function createInstallWatcher(options = {}) {
     }
     audits.push(auditEntry)
     if (audits.length > maxAudits) audits.shift()
+    try {
+      onAudit?.(auditEntry)
+    } catch {
+      // the optional AI audit must never disturb the static scan
+    }
     try {
       record?.({
         kind: 'event',
@@ -333,7 +341,13 @@ export function createInstallWatcher(options = {}) {
   /** Installed dependencies across profiles, for the settings page list. */
   function installed() {
     return [...collectDependencies().values()]
-      .map(entry => ({ name: entry.name, version: entry.version, profile: basename(entry.profileDir) }))
+      .map(entry => ({
+        name: entry.name,
+        version: entry.version,
+        profile: basename(entry.profileDir),
+        /** Resolved package directory, used by the manual AI audit picker. */
+        dir: locateInstalled(entry.profileDir, entry.name)?.dir ?? null,
+      }))
       .sort((left, right) => left.name.localeCompare(right.name))
   }
 

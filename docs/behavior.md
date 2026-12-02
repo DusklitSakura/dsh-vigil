@@ -208,3 +208,15 @@ vigil_quarantine action=purge id=<id> confirm=true
 - 脚本内部拆分删除、编码混淆、AMSI 绕过、`node -e` / `python -c` 等语言运行时操作不在完整覆盖范围。
 
 > **使用原则：** 询问与拒绝是基于当前可见证据作出的策略决策；隔离和规模估算是降低损失的补充措施。它们都不能替代备份、最小权限与人工复核。
+
+## 7. AI 动态审计（可选，默认关闭）
+
+静态审计是确定性的；AI 审计在此之上增加一次付费模型调用，用来发现规则覆盖不到的**行为语义**（隐式外发、拆分删除、后门条件、安装脚本意图等）。
+
+- **通道**：Host 侧通过 `ctx.get('llm')` 使用当前 profile 已接入的模型（`listProviders/listModels/resolveModelInfo` 选路由，`prepareCall` + `stream` 执行），与本机「会话资源管理器」的 AI 字段同一套服务；不额外要求 API Key。
+- **输入**：插件入口与文本源码片段（跳过 `node_modules`/`.git`/`dist`/二进制），受 `aiAudit.maxFiles` 与 `aiAudit.maxBytes` 限制，超出截断并在结果里声明；不执行插件代码。
+- **输出契约**：要求模型只输出 JSON（`risk` / `summary` / `findings[]` / `limitations`）；解析失败会再请求一次，仍失败则本次审计失败并降级。
+- **触发**：安装/更新静态审计完成后，按 `aiAudit.when` 执行——`always` 立即跑；`offpeak` 只在配置的低价窗口内跑，窗口外入延迟队列，窗口开启后补扫；也可在设置页手动「立即检查」。**手动重扫（`scanReason=manual`）不会自动触发 AI 审计**，避免用户点一次重扫就产生费用。OOBE 在安装弹窗里第一次询问三个选项并显示费用预估。
+- **计费**：运行前按源码长度估算 input tokens + 固定输出预算；运行后记录模型返回的真实 `usage`；费用 = tokens × 配置单价（0 则只显示 tokens）。
+- **结果**：按 `插件名@版本` 写入 `<stateDir>/ai-audit/*.json`，同时在安装审计记录与 feed 中显示 AI 风险等级、发现数、费用和摘要；审计日志记录 `ai-audit` 事件。
+- **失败隔离**：模型未配置/无凭据/限流/超时/输出非法时只让 AI 项失败并提示，静态审计、安装门禁与隔离区流程都不受影响。
