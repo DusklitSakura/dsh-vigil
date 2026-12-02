@@ -4777,6 +4777,13 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         },
       },
       h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }), h('div', { className: 'dsh-vigil-modal dsh-vigil-modal-full dsh-vigil-install-modal' },
+        h('img', {
+          className: 'dsh-vigil-install-mascot',
+          src: SETTINGS_WATERMARK_URI,
+          alt: '',
+          'aria-hidden': 'true',
+          draggable: false,
+        }),
         h('div', { className: 'dsh-vigil-modal-head dsh-vigil-install-modal-head' },
           h(Artwork, {
             className: 'dsh-vigil-modal-illustration',
@@ -6539,6 +6546,15 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-install-modal { width: min(1120px, calc(100vw - 48px)); max-width: 100%; }
 .dsh-vigil-install-modal-head { align-items: center; gap: 14px; padding: 18px 20px 14px; }
 .dsh-vigil-install-modal-head .dsh-vigil-modal-illustration { width: 48px; height: 48px; }
+/* Mascot from the three inlined illustrations: soft corner decoration. */
+.dsh-vigil-install-modal { position: relative; overflow: hidden; }
+.dsh-vigil-install-mascot { position: absolute; right: -12px; bottom: -16px; width: 176px; height: 176px; object-fit: contain; opacity: 0.12; pointer-events: none; user-select: none; z-index: 0; }
+.dsh-vigil-install-modal-head,
+.dsh-vigil-install-modal-body,
+.dsh-vigil-install-modal-foot { position: relative; z-index: 1; }
+@media (max-width: 640px) {
+  .dsh-vigil-install-mascot { width: 128px; height: 128px; right: -8px; bottom: -12px; opacity: 0.10; }
+}
 .dsh-vigil-install-modal-head .dsh-vigil-modal-titles { gap: 3px; }
 .dsh-vigil-install-modal-head .dsh-vigil-modal-title { font-size: 17px; line-height: 24px; letter-spacing: 0.01em; }
 .dsh-vigil-install-modal-head .dsh-vigil-modal-subtitle { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -164,6 +164,13 @@ test('feed: install audits carry the matching AI audit result', () => {
     },
   }
   const feed = buildAuditFeed(runtime, deps, { limit: 10, installWatcher: deps.installWatcher })
+  // OOBE visibility is driven by the same feed snapshot the modal reads.
+  assert.equal(feed.oobeDone, false)
+  const doneFeed = buildAuditFeed({
+    ...runtime,
+    config: { ...runtime.config, oobe: { completedAt: '2026-01-01T00:00:00.000Z' } },
+  }, deps, { limit: 10, installWatcher: deps.installWatcher })
+  assert.equal(doneFeed.oobeDone, true)
   assert.equal(feed.installAudits[0].ai.risk, 'high')
   assert.equal(feed.installAudits[1].ai, undefined)
 })
