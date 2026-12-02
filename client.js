@@ -420,6 +420,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       installDialogTitle: '插件安装审计',
       installDialogSummary: '检测到新的插件安装或更新，以下是静态审计结果。',
       installDialogScanNote: '守夜人已扫描该插件的权限、安装脚本、网络外发与动态执行；扫描只读，不会执行插件代码。',
+      installAuditSectionTitle: '本次安装审计（{count}）',
       aiAuditSection: 'AI 动态审计',
       summaryAiAudit: 'AI 审计',
       labelAiAuditEnabled: '启用 AI 动态审计',
@@ -492,6 +493,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRiskLow: '低风险',
       aiAuditRowLabel: 'AI',
       aiAuditRowLine: '{risk} · {count} 条发现{cost}',
+      aiAuditRowFindings: '{count} 条发现{cost}',
       installLater: '稍后处理',
       installNoFindings: '无命中',
       installFindingsCount: '命中详情',
@@ -895,6 +897,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       installDialogTitle: 'Plugin install audit',
       installDialogSummary: 'A plugin was installed or updated; here is the static audit result.',
       installDialogScanNote: 'Vigil scanned the package’s permissions, install scripts, network egress and dynamic execution; the scan is read-only and never runs plugin code.',
+      installAuditSectionTitle: 'Install audits in this dialog ({count})',
       aiAuditSection: 'AI dynamic audit',
       summaryAiAudit: 'AI audit',
       labelAiAuditEnabled: 'Enable AI dynamic audit',
@@ -967,6 +970,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRiskLow: 'low risk',
       aiAuditRowLabel: 'AI',
       aiAuditRowLine: '{risk} · {count} findings{cost}',
+      aiAuditRowFindings: '{count} findings{cost}',
       installLater: 'Later',
       installNoFindings: 'No findings',
       installFindingsCount: 'Findings',
@@ -3548,7 +3552,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const [tab, setTab] = React.useState('blocker')
       const [page, setPage] = React.useState(1)
       if (findings.length === 0) {
-        return h('div', { className: 'dsh-vigil-dock-empty' }, t('installNoFindings'))
+        return h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('installNoFindings'))
       }
       const severityKey = finding => (
         finding?.severity === 'review' ? 'review'
@@ -3567,7 +3571,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       }
       const tabs = ['blocker', 'review', 'notice', 'info'].filter(key => buckets[key].length > 0)
       if (tabs.length === 0) {
-        return h('div', { className: 'dsh-vigil-dock-empty' }, t('installNoFindings'))
+        return h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('installNoFindings'))
       }
       const active = tabs.includes(tab) ? tab : tabs[0]
       const items = buckets[active]
@@ -3577,7 +3581,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const visible = items.slice(start, start + INSTALL_PAGE_SIZE)
       const total = totals[active] || items.length
       const riskyScan = (Number(audit?.blockers) || 0) > 0 || totals.blocker > 0
-      return h('div', { className: 'dsh-vigil-audit-findings' },
+      return h('div', { className: 'dsh-vigil-audit-findings dsh-vigil-audit-details' },
         h('div', { className: 'dsh-vigil-audit-tabs', role: 'tablist' },
           tabs.map(key => h('button', {
             key,
@@ -3648,69 +3652,135 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     }
 
 
-    /** One install audit card with a 详情 toggle and an optional 重新扫描 button. */
+    /**
+     * One install audit card: title row (name + version + grade pill), a meta
+     * line, the finding badges/preview, an optional compact AI result and the
+     * footer actions. Detail expansion keeps its own state and props.
+     */
     function InstallAuditRow(props) {
       const { audit, t, onRescan, busy } = props
       const [open, setOpen] = React.useState(false)
-      const titles = (Array.isArray(audit?.top) ? audit.top : [])
-        .filter(finding => finding.severity === 'blocker' || finding.severity === 'review')
-        .slice(0, 3)
+      // Only the two most telling titles preview in the collapsed card; the
+      // full, paged list stays inside InstallAuditDetails.
+      const previews = (Array.isArray(audit?.top) ? audit.top : [])
+        .filter(finding => finding && (finding.severity === 'blocker' || finding.severity === 'review'))
+        .slice(0, 2)
         .map(finding => finding.title ?? finding.ruleId ?? '')
+        .filter(Boolean)
       const reason = audit?.scanReason === 'update'
         ? t('installReasonUpdate')
         : audit?.scanReason === 'manual' ? t('installReasonManual') : t('installReasonInstall')
       const blockers = audit?.blockers ?? 0
       const review = audit?.review ?? 0
+      const unscanned = Boolean(audit?.unscanned)
       const grade = blockers > 0
         ? { key: 'gradeHigh', kind: 'deny' }
         : review > 0 ? { key: 'gradeSuspicious', kind: 'ask' } : { key: 'gradeSafe', kind: 'allow' }
-      const valueParts = []
-      if (blockers > 0) valueParts.push(`${t('gradeHigh')} ${blockers}`)
-      if (review > 0) valueParts.push(`${t('gradeSuspicious')} ${review}`)
-      const valueText = audit?.unscanned
-        ? t('installUnscanned')
-        : valueParts.length > 0 ? valueParts.join(' · ') : t('gradeSafe')
+      const gradeText = unscanned ? t('installUnscanned') : t(grade.key)
       const metaText = [reason, audit?.at ? formatWhen(audit.at) : null].filter(Boolean).join(' · ')
-      return h('li', { className: 'dsh-vigil-audit-card' },
-        h('div', { className: 'dsh-vigil-audit-card-head' },
-          h('span', { className: 'dsh-vigil-audit-card-name' }, `${audit?.name ?? ''}${audit?.version ? `@${audit.version}` : ''}`),
-          h('span', {
-            className: 'dsh-vigil-audit-card-value',
-            'data-kind': audit?.unscanned ? undefined : grade.kind,
-          }, valueText),
-        ),
-        h('div', { className: 'dsh-vigil-audit-card-divider' }),
-        audit?.ai
-          ? h('div', { className: 'dsh-vigil-audit-card-ai' },
-            h('span', { className: 'dsh-vigil-chip', 'data-active': 'true' }, t('aiAuditRowLabel')),
-            h('span', { className: 'dsh-vigil-audit-card-meta' }, t('aiAuditRowLine')
-              .replace('{risk}', aiAuditRiskLabel(audit.ai.risk, t))
-              .replace('{count}', String(audit.ai.findings ?? 0))
-              .replace('{cost}', audit.ai.cost != null ? ` · ¥${Number(audit.ai.cost).toFixed(4)}` : '')),
-            audit.ai.summary ? h('div', { className: 'dsh-vigil-row-description' }, audit.ai.summary) : null)
-          : null,
-        h('div', { className: 'dsh-vigil-audit-card-foot' },
-          h('span', { className: 'dsh-vigil-audit-card-meta', title: metaText }, metaText),
-          h('span', { className: 'dsh-vigil-audit-card-actions' },
-            h('button', {
+      const ai = audit?.ai
+      const aiRiskKind = ai?.risk === 'high' ? 'deny' : ai?.risk === 'medium' ? 'ask' : 'allow'
+      const aiRiskText = ai ? aiAuditRiskLabel(ai.risk, t) : ''
+      const aiCost = ai?.cost != null ? ` · ¥${Number(ai.cost).toFixed(4)}` : ''
+      const aiLine = ai
+        ? t('aiAuditRowLine')
+          .replace('{risk}', aiRiskText)
+          .replace('{count}', String(ai.findings ?? 0))
+          .replace('{cost}', aiCost)
+        : ''
+      return h('li', {
+        className: 'dsh-vigil-audit-card',
+        'data-grade': unscanned ? 'unscanned' : grade.kind,
+        'data-open': open ? 'true' : undefined,
+      },
+      h('div', { className: 'dsh-vigil-audit-card-head' },
+        h('div', { className: 'dsh-vigil-audit-card-titles' },
+          h('div', { className: 'dsh-vigil-audit-card-title-row' },
+            h('span', {
+              className: 'dsh-vigil-audit-card-name',
+              title: `${audit?.name ?? ''}${audit?.version ? `@${audit.version}` : ''}`,
+            }, audit?.name ?? ''),
+            audit?.version
+              ? h('span', { className: 'dsh-vigil-audit-version' }, `v${audit.version}`)
+              : null),
+          h('span', { className: 'dsh-vigil-audit-card-meta', title: metaText }, metaText)),
+        h('span', {
+          className: 'dsh-vigil-audit-grade',
+          'data-kind': unscanned ? 'unscanned' : grade.kind,
+          title: gradeText,
+        },
+        h('span', { className: 'dsh-vigil-audit-grade-dot', 'aria-hidden': true }),
+        gradeText)),
+      blockers > 0 || review > 0 || previews.length > 0
+        ? h('div', { className: 'dsh-vigil-audit-card-findings' },
+          blockers > 0 || review > 0
+            ? h('div', { className: 'dsh-vigil-audit-counts' },
+              blockers > 0
+                ? h('span', { className: 'dsh-vigil-audit-count', 'data-kind': 'deny' }, `${t('sevBlocker')} ${blockers}`)
+                : null,
+              review > 0
+                ? h('span', { className: 'dsh-vigil-audit-count', 'data-kind': 'ask' }, `${t('sevReview')} ${review}`)
+                : null)
+            : null,
+          previews.length > 0
+            ? h('ul', { className: 'dsh-vigil-audit-previews' }, previews.map((preview, index) => h('li', {
+              key: `${index}:${preview}`,
+              className: 'dsh-vigil-audit-preview',
+              title: preview,
+            }, preview)))
+            : null)
+        : null,
+      ai
+        ? h('div', {
+          className: 'dsh-vigil-audit-ai',
+          'data-risk': aiRiskKind,
+          title: aiLine,
+        },
+        h('div', { className: 'dsh-vigil-audit-ai-head' },
+          h('span', { className: 'dsh-vigil-audit-ai-badge' }, t('aiAuditRowLabel')),
+          h('span', { className: 'dsh-vigil-audit-ai-risk', 'data-kind': aiRiskKind }, aiRiskText),
+          h('span', { className: 'dsh-vigil-audit-ai-meta' },
+            t('aiAuditRowFindings')
+              .replace('{count}', String(ai.findings ?? 0))
+              .replace('{cost}', aiCost))),
+        ai.summary
+          ? h('div', { className: 'dsh-vigil-audit-ai-summary' }, ai.summary)
+          : null)
+        : null,
+      h('div', { className: 'dsh-vigil-audit-card-foot' },
+        h('span', { className: 'dsh-vigil-audit-card-actions' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-vigil-audit-action',
+            'aria-expanded': open ? 'true' : 'false',
+            onClick: () => setOpen(previous => !previous),
+          },
+          h('svg', {
+            className: 'dsh-vigil-audit-chevron',
+            viewBox: '0 0 16 16',
+            width: 10,
+            height: 10,
+            'aria-hidden': true,
+          }, h('path', {
+            d: 'M6 4 10 8 6 12',
+            fill: 'none',
+            stroke: 'currentColor',
+            strokeWidth: 1.6,
+            strokeLinecap: 'round',
+            strokeLinejoin: 'round',
+          })),
+          h('span', null, open ? t('auditClose') : t('installDetails'))),
+          onRescan
+            ? h('button', {
               type: 'button',
-              className: 'dsh-vigil-button',
-              'aria-expanded': open ? 'true' : 'false',
-              onClick: () => setOpen(previous => !previous),
-            }, open ? t('auditClose') : t('installDetails')),
-            onRescan
-              ? h('button', {
-                type: 'button',
-                className: 'dsh-vigil-button dsh-vigil-button-primary',
-                disabled: busy,
-                onClick: () => onRescan(audit),
-              }, t('installRescan'))
-              : null,
-          ),
-        ),
-        open
-          ? h('div', { className: 'dsh-vigil-audit-card-expanded' }, h(InstallAuditDetails, { audit, t }))
-          : null,
+              className: 'dsh-vigil-audit-action dsh-vigil-audit-action-bordered',
+              disabled: busy,
+              onClick: () => onRescan(audit),
+            }, t('installRescan'))
+            : null)),
+      open
+        ? h('div', { className: 'dsh-vigil-audit-card-expanded' }, h(InstallAuditDetails, { audit, t }))
+        : null,
       )
     }
 
@@ -4680,22 +4750,31 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           if (event.target === event.currentTarget) close()
         },
       },
-      h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }), h('div', { className: 'dsh-vigil-modal dsh-vigil-modal-full' },
-        h('div', { className: 'dsh-vigil-modal-head' },
+      h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }), h('div', { className: 'dsh-vigil-modal dsh-vigil-modal-full dsh-vigil-install-modal' },
+        h('div', { className: 'dsh-vigil-modal-head dsh-vigil-install-modal-head' },
           h(Artwork, {
             className: 'dsh-vigil-modal-illustration',
             name: alerts.some(audit => (Number(audit?.blockers) || 0) > 0) ? 'warning' : 'notice',
           }),
           h('div', { className: 'dsh-vigil-modal-titles' },
             h('h3', { className: 'dsh-vigil-modal-title' }, t('installDialogTitle')),
-            h('p', { className: 'dsh-vigil-modal-subtitle' }, t('installDialogSummary')),
-            h('p', { className: 'dsh-vigil-modal-scan-note' }, t('installDialogScanNote')),
-          ),
-          h('button', { type: 'button', className: 'dsh-vigil-icon-button', 'aria-label': t('auditClose'), 'data-autofocus': true, onClick: close },
+            h('p', { className: 'dsh-vigil-modal-subtitle', title: t('installDialogSummary') }, t('installDialogSummary')),
+            h('p', { className: 'dsh-vigil-modal-scan-note', title: t('installDialogScanNote') },
+              h('svg', {
+                className: 'dsh-vigil-modal-scan-icon',
+                viewBox: '0 0 16 16',
+                width: 11,
+                height: 11,
+                'aria-hidden': true,
+              },
+              h('path', { d: 'M8 1.5 13.5 4v4.2c0 3-2.2 5.3-5.5 6.3-3.3-1-5.5-3.3-5.5-6.3V4L8 1.5Z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2 }),
+              h('path', { d: 'm5.7 8 1.6 1.6 3-3.3', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round', strokeLinejoin: 'round' })),
+              h('span', { className: 'dsh-vigil-modal-scan-text' }, t('installDialogScanNote')))),
+          h('button', { type: 'button', className: 'dsh-vigil-icon-button', 'aria-label': t('auditClose'), title: t('auditClose'), 'data-autofocus': true, onClick: close },
             h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true },
               h('path', { d: 'M4 4 12 12 M12 4 4 12', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))),
         ),
-        h('div', { className: 'dsh-vigil-modal-body dsh-vigil-modal-body-fill' },
+        h('div', { className: 'dsh-vigil-modal-body dsh-vigil-modal-body-fill dsh-vigil-install-modal-body' },
           h(InstallOobe, {
             t,
             audit: alerts[alerts.length - 1],
@@ -4703,16 +4782,20 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             onMessage: setMessage,
             onChanged: () => { void refreshFeed() },
           }),
-          h('ul', { className: 'dsh-vigil-install-list' }, alerts.slice().reverse().map(audit => h(InstallAuditRow, {
-            key: `${audit.name}-${audit.version ?? ''}-${audit.at}`,
-            audit,
-            t,
-            onRescan: rescan,
-            busy,
-          }))),
+          h('div', { className: 'dsh-vigil-install-section' },
+            h('div', { className: 'dsh-vigil-install-section-head' },
+              h('span', { className: 'dsh-vigil-install-section-title' },
+                t('installAuditSectionTitle').replace('{count}', String(alerts.length)))),
+            h('ul', { className: 'dsh-vigil-install-list' }, alerts.slice().reverse().map(audit => h(InstallAuditRow, {
+              key: `${audit.name}-${audit.version ?? ''}-${audit.at}`,
+              audit,
+              t,
+              onRescan: rescan,
+              busy,
+            })))),
         ),
-        h('div', { className: 'dsh-vigil-modal-foot' },
-          message ? h('span', { className: 'dsh-vigil-dock-count' }, message) : null,
+        h('div', { className: 'dsh-vigil-modal-foot dsh-vigil-install-modal-foot' },
+          message ? h('span', { className: 'dsh-vigil-dock-count dsh-vigil-install-modal-message', role: 'status' }, message) : null,
           h('button', { type: 'button', className: 'dsh-vigil-button', onClick: close }, t('installLater')),
         ),
       ))
@@ -4747,7 +4830,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               scanMessage ?? `${t('installLastCheck')}：${feed?.installScan?.lastCheckAt ? formatWhen(feed.installScan.lastCheckAt) : '—'}`),
           ),
           rows.length === 0
-            ? h('div', { className: 'dsh-vigil-dock-empty' }, t('dockSummaryEmpty'))
+            ? h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('dockSummaryEmpty'))
             : h('ul', { className: 'dsh-vigil-install-list' }, rows.map(row => h(InstallAuditRow, {
               key: `${row.profile ?? ''}-${row.name}`,
               audit: row,
@@ -6149,13 +6232,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-install-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 /* Install OOBE: paid AI-audit opt-in inside the install-audit modal. */
 .dsh-vigil-ai-oobe { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; margin: 0 0 14px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-layer-1); }
-.dsh-vigil-audit-card-ai { display: flex; flex-direction: column; gap: 4px; padding: 8px 0 0; }
 .dsh-vigil-ai-oobe-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; }
 .dsh-vigil-ai-oobe-choices { display: flex; gap: 8px; flex-wrap: wrap; }
 .dsh-vigil-ai-oobe-model { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .dsh-vigil-ai-oobe-model .dsh-vigil-select { min-width: 120px; }
 /* Install OOBE wizard: step bar, selectable cards, folded groups, footer.
-   Step-content enter animation is layered on `.dsh-vigil-oobe-body` separately. */
+   Step-content enter animation is layered on \`.dsh-vigil-oobe-body\` separately. */
 .dsh-vigil-oobe-steps { margin: 0; }
 .dsh-vigil-oobe-mode { display: inline-flex; flex-wrap: nowrap; align-self: flex-start; gap: 0; padding: 2px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); }
 .dsh-vigil-oobe-mode .dsh-vigil-chip { height: 26px; border: none; border-radius: 999px; background: transparent; }
@@ -6203,18 +6285,59 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
   .dsh-vigil-oobe-group-body,
   .dsh-vigil-oobe-card { animation: none; transition: none; transform: none; }
 }
-.dsh-vigil-audit-card { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-layer-2); overflow: hidden; }
-.dsh-vigil-audit-card-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }
-.dsh-vigil-audit-card-name { font-size: 14px; line-height: 20px; color: var(--dsw-alias-label-primary); }
-.dsh-vigil-audit-card-value { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--dsw-alias-label-primary); }
-.dsh-vigil-audit-card-value[data-kind='deny'] { color: var(--dsw-alias-state-error-primary); }
-.dsh-vigil-audit-card-value[data-kind='ask'] { color: var(--dsw-alias-state-warn-primary); }
-.dsh-vigil-audit-card-value[data-kind='allow'] { color: var(--dsw-alias-state-success-primary); }
-.dsh-vigil-audit-card-divider { height: 0; border-top: 0.5px solid var(--dsw-alias-border-l1); margin: 0 16px; }
-.dsh-vigil-audit-card-foot { display: flex; align-items: center; gap: 12px; padding: 10px 16px 12px; }
-.dsh-vigil-audit-card-meta { flex: 1; min-width: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dsh-vigil-audit-card-actions { flex: none; display: inline-flex; align-items: center; gap: 8px; }
-.dsh-vigil-audit-card-actions .dsh-vigil-button { height: 28px; font-size: 13px; }
+/* Install audit card: a calm three-level layout (identity → findings → actions).
+   Severity shows as a 4px semantic edge plus a small pill, never as a full
+   red/green fill; only high risk tints the card surface slightly. */
+.dsh-vigil-audit-card { position: relative; overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-layer-2); transition: border-color 150ms var(--ds-ease-in-out, ease), background 150ms var(--ds-ease-in-out, ease), box-shadow 150ms var(--ds-ease-in-out, ease), transform 150ms var(--ds-ease-in-out, ease); }
+.dsh-vigil-audit-card::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 4px; background: var(--vigil-audit-accent, var(--dsw-alias-border-l2)); opacity: var(--vigil-audit-accent-opacity, 0.6); pointer-events: none; }
+.dsh-vigil-audit-card[data-grade='deny'] { --vigil-audit-accent: var(--dsw-alias-state-error-primary); --vigil-audit-accent-opacity: 1; border-color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 34%, var(--dsw-alias-bg-layer-2)); background: var(--dsw-alias-bg-layer-2); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 4%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-card[data-grade='ask'] { --vigil-audit-accent: var(--dsw-alias-state-warn-primary); --vigil-audit-accent-opacity: 0.9; border-color: var(--dsw-alias-state-warn-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 28%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-card[data-grade='allow'] { --vigil-audit-accent: var(--dsw-alias-state-success-primary); --vigil-audit-accent-opacity: 0.55; }
+.dsh-vigil-audit-card[data-grade='unscanned'] { --vigil-audit-accent: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); --vigil-audit-accent-opacity: 1; }
+@media (hover: hover) {
+  .dsh-vigil-audit-card:hover { transform: translateY(-1px); border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); box-shadow: var(--dsw-elevation-panel, 0 2px 8px rgba(0, 0, 0, 0.08)); }
+}
+.dsh-vigil-audit-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 13px 16px 0 18px; }
+.dsh-vigil-audit-card-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dsh-vigil-audit-card-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dsh-vigil-audit-card-name { flex: 0 1 auto; min-width: 0; font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 13px; line-height: 20px; font-weight: 600; color: var(--dsw-alias-label-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-audit-version { flex: none; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-family: var(--ds-font-family-code, ui-monospace, monospace); font-size: 10px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dsh-vigil-audit-grade { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 22px; font-weight: 600; white-space: nowrap; }
+.dsh-vigil-audit-grade-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.dsh-vigil-audit-grade[data-kind='deny'] { color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-2); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 11%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-grade[data-kind='ask'] { color: var(--dsw-alias-state-warn-primary); background: var(--dsw-alias-bg-layer-2); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 11%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-grade[data-kind='allow'] { color: var(--dsw-alias-state-success-primary); background: var(--dsw-alias-bg-layer-2); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-grade[data-kind='unscanned'] { color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dsh-vigil-audit-grade[data-kind='unscanned'] .dsh-vigil-audit-grade-dot { background: transparent; box-shadow: inset 0 0 0 1px currentColor; opacity: 0.7; }
+.dsh-vigil-audit-card-meta { min-width: 0; font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-audit-card-findings { display: flex; flex-direction: column; gap: 7px; padding: 10px 16px 0 18px; }
+.dsh-vigil-audit-counts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dsh-vigil-audit-count { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; background: var(--dsw-alias-bg-module-platform); font-size: 11px; line-height: 20px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dsh-vigil-audit-count::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.8; }
+.dsh-vigil-audit-count[data-kind='deny'] { color: var(--dsw-alias-state-error-primary); background: var(--dsw-alias-bg-layer-2); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-count[data-kind='ask'] { color: var(--dsw-alias-state-warn-primary); background: var(--dsw-alias-bg-layer-2); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-previews { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.dsh-vigil-audit-preview { position: relative; min-width: 0; padding-left: 12px; font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-audit-preview::before { content: ''; position: absolute; left: 2px; top: 7px; width: 4px; height: 4px; border-radius: 50%; background: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); }
+.dsh-vigil-audit-ai { display: flex; flex-direction: column; gap: 5px; margin: 10px 16px 0 18px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-module-platform); }
+.dsh-vigil-audit-ai-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dsh-vigil-audit-ai-badge { flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 4px; background: var(--dsw-alias-bg-module-platform); background: color-mix(in srgb, var(--dsw-alias-label-secondary) 12%, var(--dsw-alias-bg-layer-2)); color: var(--dsw-alias-label-secondary); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; line-height: 17px; }
+.dsh-vigil-audit-ai-risk { flex: none; display: inline-flex; align-items: center; height: 17px; padding: 0 7px; border-radius: 999px; background: var(--dsw-alias-bg-layer-2); font-size: 10px; line-height: 17px; font-weight: 600; white-space: nowrap; }
+.dsh-vigil-audit-ai-risk[data-kind='deny'] { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-ai-risk[data-kind='ask'] { color: var(--dsw-alias-state-warn-primary); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-ai-risk[data-kind='allow'] { color: var(--dsw-alias-state-success-primary); background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 8%, var(--dsw-alias-bg-layer-2)); }
+.dsh-vigil-audit-ai-meta { min-width: 0; font-size: 10.5px; line-height: 17px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-audit-ai-summary { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dsh-vigil-audit-card-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 16px 11px 18px; }
+.dsh-vigil-audit-card-actions { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.dsh-vigil-audit-action { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 0.5px solid transparent; border-radius: var(--dsw-radius-sm, 6px); background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 24px; cursor: pointer; transition: background 120ms var(--ds-ease-in-out, ease), color 120ms var(--ds-ease-in-out, ease), border-color 120ms var(--ds-ease-in-out, ease); }
+.dsh-vigil-audit-action:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); }
+.dsh-vigil-audit-action:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 1px; }
+.dsh-vigil-audit-action:disabled { opacity: 0.5; cursor: default; }
+.dsh-vigil-audit-action-bordered { border-color: var(--dsw-alias-border-l2); }
+.dsh-vigil-audit-action-bordered:hover:not(:disabled) { border-color: var(--dsw-alias-border-l3, var(--dsw-alias-border-l2)); }
+.dsh-vigil-audit-chevron { flex: none; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); transition: transform 150ms var(--ds-ease-in-out, ease); }
+.dsh-vigil-audit-action[aria-expanded='true'] .dsh-vigil-audit-chevron { transform: rotate(90deg); }
 .dsh-vigil-audit-findings { display: flex; flex-direction: column; gap: 4px; }
 .dsh-vigil-audit-findings-head { font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
 .dsh-vigil-audit-tabs { display: flex; align-items: center; gap: 4px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); margin-bottom: 4px; }
@@ -6223,7 +6346,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-audit-tab[data-active='true'] { color: var(--dsw-alias-label-primary); border-bottom-color: var(--dsw-alias-label-primary); font-weight: 500; }
 .dsh-vigil-audit-pagination { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 6px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
 .dsh-vigil-audit-pagination .dsh-vigil-link:disabled { opacity: 0.4; cursor: not-allowed; }
-.dsh-vigil-audit-card-expanded { padding: 0 16px 12px; }
+.dsh-vigil-audit-card-expanded { padding: 2px 16px 14px 18px; margin-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l2); overflow: hidden; animation: dsh-vigil-audit-expand 160ms var(--ds-ease-in-out, ease); }
+/* Expand without measuring: the detail block grows from 0 and fades in; the
+   max-height keyframe is bounded well above the paged detail list. */
+@keyframes dsh-vigil-audit-expand { from { opacity: 0; transform: translateY(-4px); max-height: 0; } to { opacity: 1; transform: translateY(0); max-height: 1200px; } }
 .dsh-vigil-install-manage-status { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); margin-left: auto; text-align: right; }
 .dsh-vigil-header-action { height: 28px; padding: 0 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm, 6px); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; }
 .dsh-vigil-header-action:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); }
@@ -6349,7 +6475,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-dialog-title { align-items: center; }
 .dsh-vigil-dialog-watermark { position: absolute; right: 12px; bottom: 10px; width: 150px; height: 150px; object-fit: contain; opacity: 0.14; pointer-events: none; user-select: none; z-index: 0; }
 .dsh-vigil-activity-hint { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 930; display: inline-flex; align-items: center; gap: 8px; max-width: min(620px, calc(100vw - 48px)); padding: 7px 12px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: 999px; background: var(--dsw-alias-bg-layer-2); box-shadow: var(--dsw-elevation-panel, var(--dsw-elevation-prominent, 0 2px 8px rgba(0, 0, 0, 0.12))); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); pointer-events: none; }
-.dsh-vigil-modal-scan-note { margin: 2px 0 0; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dsh-vigil-modal-scan-note { display: flex; align-items: center; gap: 5px; min-width: 0; margin: 2px 0 0; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dsh-vigil-modal-scan-icon { flex: none; opacity: 0.75; }
+.dsh-vigil-modal-scan-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-vigil-activity-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-brand-primary, #4d6bfe); animation: dsh-vigil-activity-pulse 1.1s ease-in-out infinite; }
 @keyframes dsh-vigil-activity-pulse { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.15); } }
 @media (prefers-reduced-motion: reduce) { .dsh-vigil-activity-dot { animation: none; } }
@@ -6375,6 +6503,47 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 }
 @media (max-height: 440px) {
   .dsh-vigil-dialog-illustration img { width: 36px; height: 36px; }
+}
+/* ------------------------------------------------------------------ *
+ * install-audit modal: quieter header, labeled scrollable audit list
+ * ------------------------------------------------------------------ */
+.dsh-vigil-install-modal { width: min(1120px, calc(100vw - 48px)); max-width: 100%; }
+.dsh-vigil-install-modal-head { align-items: center; gap: 14px; padding: 18px 20px 14px; }
+.dsh-vigil-install-modal-head .dsh-vigil-modal-illustration { width: 48px; height: 48px; }
+.dsh-vigil-install-modal-head .dsh-vigil-modal-titles { gap: 3px; }
+.dsh-vigil-install-modal-head .dsh-vigil-modal-title { font-size: 17px; line-height: 24px; letter-spacing: 0.01em; }
+.dsh-vigil-install-modal-head .dsh-vigil-modal-subtitle { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-install-modal-body { padding: 2px 20px 18px; overscroll-behavior: contain; --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2, var(--dsw-alias-border-l2)); }
+.dsh-vigil-install-section { margin: 16px 0 0; }
+.dsh-vigil-install-section-head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 6px 0; background: var(--dsw-alias-bg-layer-2); }
+.dsh-vigil-install-section-head::after { content: ''; flex: 1; height: 0; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.dsh-vigil-install-section-title { flex: none; font-size: 12px; line-height: 18px; font-weight: 600; letter-spacing: 0.02em; color: var(--dsw-alias-label-secondary); }
+.dsh-vigil-install-modal-foot { justify-content: flex-end; gap: 12px; padding: 12px 20px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+.dsh-vigil-install-modal-message { flex: 1; min-width: 0; margin-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-vigil-install-empty { display: flex; align-items: center; justify-content: center; min-height: 72px; padding: 16px; border: 0.5px dashed var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg, 12px); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-size: 12px; line-height: 18px; text-align: center; }
+.dsh-vigil-audit-details { gap: 6px; padding-top: 2px; }
+.dsh-vigil-audit-details .dsh-vigil-audit-tabs { margin-bottom: 2px; }
+.dsh-vigil-audit-details .dsh-vigil-audit-tab { height: 28px; padding: 0 8px; font-size: 11.5px; }
+.dsh-vigil-audit-details .dsh-vigil-audit-tab[data-active='true'] { font-weight: 600; }
+.dsh-vigil-audit-details .dsh-vigil-install-detail-item { gap: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .dsh-vigil-audit-card,
+  .dsh-vigil-audit-action,
+  .dsh-vigil-audit-chevron { transition: none; }
+  .dsh-vigil-audit-card:hover { transform: none; }
+  .dsh-vigil-audit-card-expanded { animation: none; }
+}
+/* Narrow windows (~560px): keep every row inside the modal, never scroll sideways. */
+@media (max-width: 640px) {
+  .dsh-vigil-install-modal-head { padding: 14px 16px 12px; gap: 10px; }
+  .dsh-vigil-install-modal-head .dsh-vigil-modal-illustration { width: 40px; height: 40px; }
+  .dsh-vigil-install-modal-body { padding: 2px 16px 16px; }
+  .dsh-vigil-install-modal-foot { padding: 10px 16px 14px; }
+  .dsh-vigil-audit-card-head { padding: 12px 14px 0 16px; }
+  .dsh-vigil-audit-card-findings { padding: 9px 14px 0 16px; }
+  .dsh-vigil-audit-ai { margin: 9px 14px 0 16px; }
+  .dsh-vigil-audit-card-foot { padding: 9px 14px 10px 16px; }
+  .dsh-vigil-audit-card-expanded { padding: 2px 14px 12px 16px; }
 }
 `
 
