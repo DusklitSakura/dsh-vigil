@@ -5328,8 +5328,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const [oobeDismissed, setOobeDismissed] = React.useState(false)
       // First run after install/update: show the wizard even when no fresh
       // install audit exists. Reinstalling the same version produces no audit,
-      // so tying the OOBE only to install alerts left it unreachable.
-      const needsOobe = !oobeDismissed && data?.oobeDone !== true
+      // so tying the OOBE only to install alerts left it unreachable. Wait for
+      // the feed: an absent `oobeDone` is "still loading", not "incomplete".
+      const needsOobe = !oobeDismissed && data?.oobeDone === false
       const [busy, setBusy] = React.useState(false)
       const [message, setMessage] = React.useState(null)
       const seenRef = React.useRef(null)
