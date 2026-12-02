@@ -175,6 +175,7 @@ function buildSchema(schema) {
     }),
     maxFiles: count(80).volatile().description('单次扫描最多读取的文件数'),
     maxBytes: count(262144).volatile().description('单次扫描最多读取的字节数'),
+    configuredAt: text('').volatile().description('安装 OOBE 保存时间；空表示用户还没做过选择'),
   })
 
   return schema.object({

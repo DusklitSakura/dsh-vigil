@@ -506,6 +506,7 @@ export function createAiAudit(options) {
     const last = state.last
     return {
       enabled: enabled(),
+      configured: String(aiConfig()?.configuredAt ?? '') !== '',
       when: aiConfig()?.when === 'always' ? 'always' : 'offpeak',
       offpeak: { start: String(aiConfig()?.offpeak?.start ?? '00:30'), end: String(aiConfig()?.offpeak?.end ?? '08:30') },
       route: { provider: String(aiConfig()?.provider ?? ''), model: String(aiConfig()?.model ?? ''), effort: String(aiConfig()?.effort ?? '') },

@@ -434,6 +434,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelAiAuditOffpeakEnd: '低价时段结束（HH:MM）',
       labelAiAuditMaxFiles: '单次最多文件数',
       labelAiAuditMaxBytes: '单次最多字节数',
+      installOobeTitle: '安装设置：安全策略',
+      installOobeNote: '这些会写入守夜人设置，之后可在 设置 → 守夜人 修改。',
+      installOobeQuarantine: '启用隔离区',
+      installOobeInlineApproval: '对话内直接审批',
+      installOobeLogArguments: '审计日志记录参数摘要',
+      installOobeSave: '保存安全策略',
+      installOobeSaved: '已保存安全策略',
+      installOobeSaveFailed: '保存安全策略失败',
       aiAuditOobeTitle: 'AI 审计（可选）',
       aiAuditOobeNote: '可以调用已接入的模型对本次插件做语义审计。会消耗 token 并可能产生费用；不确定就先选「不检查」。',
       aiAuditProvider: '模型提供方',
@@ -880,6 +888,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelAiAuditOffpeakEnd: 'Low-price window end (HH:MM)',
       labelAiAuditMaxFiles: 'Max files per scan',
       labelAiAuditMaxBytes: 'Max bytes per scan',
+      installOobeTitle: 'Install setup: safety policy',
+      installOobeNote: 'These values are written to the Vigil settings; change them later in Settings → Vigil.',
+      installOobeQuarantine: 'Enable quarantine',
+      installOobeInlineApproval: 'Inline approval in chat',
+      installOobeLogArguments: 'Log argument summaries',
+      installOobeSave: 'Save safety policy',
+      installOobeSaved: 'Safety policy saved',
+      installOobeSaveFailed: 'Failed to save safety policy',
       aiAuditOobeTitle: 'AI audit (optional)',
       aiAuditOobeNote: 'Optionally send this plugin’s sources to your connected model for a semantic audit. It spends tokens and may cost money; choose Never if unsure.',
       aiAuditProvider: 'Provider',
@@ -3757,7 +3773,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     function AiAuditOobe(props) {
       const { t, audit, configured, onMessage, onChanged } = props
       const catalog = useAiAuditCatalog()
-      const [when, setWhen] = React.useState(() => (configured?.enabled ? (configured?.when === 'always' ? 'always' : 'offpeak') : 'offpeak'))
+      const [when, setWhen] = React.useState(() => {
+        if (!configured?.configured) return 'offpeak'
+        if (configured?.enabled !== true) return 'never'
+        return configured?.when === 'always' ? 'always' : 'offpeak'
+      })
       const [route, setRoute] = React.useState(() => ({
         provider: configured?.route?.provider ?? '',
         model: configured?.route?.model ?? '',
@@ -3822,6 +3842,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             'aiAudit.prices.output': Number(prices.output) || 0,
             'aiAudit.offpeak.start': offpeak.start || '00:30',
             'aiAudit.offpeak.end': offpeak.end || '08:30',
+            'aiAudit.configuredAt': new Date().toISOString(),
           })
           await refreshFeed()
           onChanged?.()
@@ -3962,6 +3983,150 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       )
     }
 
+    /** Flatten a preset object into dotted config paths (threshold MiB → bytes). */
+    function flattenPreset(preset) {
+      const values = {}
+      const walk = (node, prefix) => {
+        for (const [key, value] of Object.entries(node ?? {})) {
+          if (prefix === '' && key === 'mode') continue
+          const path = prefix === '' ? key : `${prefix}.${key}`
+          if (value && typeof value === 'object' && !Array.isArray(value)) walk(value, path)
+          else if (path === 'deleteGuard.thresholds.maxBytes') values[path] = Math.round(Number(value) || 0) * MIB
+          else values[path] = value
+        }
+      }
+      walk(preset, '')
+      return values
+    }
+
+    /** Install OOBE block: core safety settings, prefilled from the live config. */
+    function InstallPolicyOobe(props) {
+      const { t, onMessage } = props
+      const [ready, setReady] = React.useState(false)
+      const [preset, setPreset] = React.useState('standard')
+      const [maxFiles, setMaxFiles] = React.useState(1000)
+      const [maxBytesMiB, setMaxBytesMiB] = React.useState(300)
+      const [quarantineEnabled, setQuarantineEnabled] = React.useState(true)
+      const [ttlDays, setTtlDays] = React.useState(7)
+      const [inlineApproval, setInlineApproval] = React.useState(true)
+      const [logArguments, setLogArguments] = React.useState(true)
+      const [locale, setLocale] = React.useState('auto')
+      const [busy, setBusy] = React.useState(false)
+      const [message, setMessage] = React.useState(null)
+
+      React.useEffect(() => {
+        let cancelled = false
+        void (async () => {
+          try {
+            const view = await loadView(ctx)
+            if (cancelled || !view?.value) return
+            const value = view.value
+            setMaxFiles(Number(getPath(value, 'deleteGuard.thresholds.maxFiles')) || 1000)
+            setMaxBytesMiB(Math.round((Number(getPath(value, 'deleteGuard.thresholds.maxBytes')) || 0) / MIB) || 300)
+            setQuarantineEnabled(getPath(value, 'quarantine.enabled') !== false)
+            setTtlDays(Number(getPath(value, 'quarantine.ttlDays')) || 7)
+            setInlineApproval(getPath(value, 'notify.inlineApproval') !== false)
+            setLogArguments(getPath(value, 'auditLog.logArguments') !== false)
+            const loadedLocale = getPath(value, 'locale')
+            setLocale(typeof loadedLocale === 'string' && loadedLocale !== '' ? loadedLocale : 'auto')
+            setReady(true)
+          } catch {
+            setReady(true)
+          }
+        })()
+        return () => { cancelled = true }
+      }, [])
+
+      const save = () => {
+        if (busy) return
+        setBusy(true)
+        setMessage(null)
+        void (async () => {
+          try {
+            const values = {
+              ...flattenPreset(PRESETS[preset] ?? PRESETS.standard),
+              'deleteGuard.thresholds.maxFiles': Math.max(1, Math.round(Number(maxFiles) || 1)),
+              'deleteGuard.thresholds.maxBytes': Math.max(1, Math.round(Number(maxBytesMiB) || 1)) * MIB,
+              'quarantine.enabled': quarantineEnabled === true,
+              'quarantine.ttlDays': Math.max(1, Math.round(Number(ttlDays) || 7)),
+              'notify.inlineApproval': inlineApproval === true,
+              'auditLog.logArguments': logArguments === true,
+              locale,
+            }
+            await savePartialConfig(ctx, values)
+            await refreshFeed()
+            setMessage(t('installOobeSaved'))
+          } catch (error) {
+            const text = `${t('installOobeSaveFailed')}：${error instanceof Error ? error.message : String(error)}`
+            setMessage(text)
+            onMessage?.(text)
+          } finally {
+            setBusy(false)
+          }
+        })()
+      }
+
+      const applyPreset = name => {
+        setPreset(name)
+        const thresholds = PRESETS[name]?.deleteGuard?.thresholds
+        if (thresholds) {
+          setMaxFiles(Number(thresholds.maxFiles) || 1000)
+          setMaxBytesMiB(Number(thresholds.maxBytes) || 300)
+        }
+      }
+
+      return h('section', { className: 'dsh-vigil-ai-oobe' },
+        h('h4', { className: 'dsh-vigil-ai-oobe-title' }, t('installOobeTitle')),
+        h('p', { className: 'dsh-vigil-row-description' }, t('installOobeNote')),
+        h('div', { className: 'dsh-vigil-ai-oobe-choices' },
+          ['lenient', 'standard', 'strict'].map(name => h('button', {
+            key: name,
+            type: 'button',
+            className: 'dsh-vigil-chip',
+            'data-active': preset === name ? 'true' : undefined,
+            onClick: () => applyPreset(name),
+          }, t(name === 'lenient' ? 'presetLenient' : name === 'strict' ? 'presetStrict' : 'presetStandard')))),
+        h('div', { className: 'dsh-vigil-ai-oobe-model' },
+          h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelMaxFiles')),
+          h('input', {
+            type: 'number', min: 1, step: 100, className: 'dsh-vigil-input', style: { width: '96px' },
+            value: maxFiles, 'aria-label': t('labelMaxFiles'),
+            onChange: event => setMaxFiles(Number(event.target.value) || 0),
+          }),
+          h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelMaxBytes')),
+          h('input', {
+            type: 'number', min: 1, step: 10, className: 'dsh-vigil-input', style: { width: '96px' },
+            value: maxBytesMiB, 'aria-label': t('labelMaxBytes'),
+            onChange: event => setMaxBytesMiB(Number(event.target.value) || 0),
+          })),
+        h('div', { className: 'dsh-vigil-ai-oobe-model' },
+          h('span', { className: 'dsh-vigil-toolbar-label' }, t('installOobeQuarantine')),
+          h(Switch, { checked: quarantineEnabled, label: t('installOobeQuarantine'), onChange: next => setQuarantineEnabled(next) }),
+          h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelTtl')),
+          h('input', {
+            type: 'number', min: 1, step: 1, className: 'dsh-vigil-input', style: { width: '72px' },
+            value: ttlDays, 'aria-label': t('labelTtl'),
+            onChange: event => setTtlDays(Number(event.target.value) || 0),
+          })),
+        h('div', { className: 'dsh-vigil-ai-oobe-model' },
+          h('span', { className: 'dsh-vigil-toolbar-label' }, t('installOobeInlineApproval')),
+          h(Switch, { checked: inlineApproval, label: t('installOobeInlineApproval'), onChange: next => setInlineApproval(next) }),
+          h('span', { className: 'dsh-vigil-toolbar-label' }, t('installOobeLogArguments')),
+          h(Switch, { checked: logArguments, label: t('installOobeLogArguments'), onChange: next => setLogArguments(next) }),
+          h('span', { className: 'dsh-vigil-toolbar-label' }, t('labelLocale')),
+          h('select', {
+            className: 'dsh-vigil-select',
+            value: locale,
+            'aria-label': t('labelLocale'),
+            onChange: event => setLocale(event.target.value),
+          }, ...LOCALE_FIELD.options.map(option => h('option', { key: option.value, value: option.value }, t(option.labelKey))))),
+        message ? h('p', { className: 'dsh-vigil-meta', role: 'status' }, message) : null,
+        h('div', { className: 'dsh-vigil-card-actions' },
+          h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy || !ready, onClick: save },
+            busy ? t('aiAuditRunning') : t('installOobeSave'))),
+      )
+    }
+
     /**
      * Global install-audit alert, registered on the root-scoped `shell.overlay`:
      * a new install/update opens a near-fullscreen modal with the static audit
@@ -4054,6 +4219,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               h('path', { d: 'M4 4 12 12 M12 4 4 12', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))),
         ),
         h('div', { className: 'dsh-vigil-modal-body dsh-vigil-modal-body-fill' },
+          h(InstallPolicyOobe, { t, onMessage: setMessage }),
           h(AiAuditOobe, {
             t,
             audit: alerts[alerts.length - 1],

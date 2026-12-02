@@ -230,6 +230,8 @@ export const DEFAULT_CONFIG = Object.freeze({
     /** Prices per 1M tokens; 0 disables the money estimate. */
     prices: { input: 0, output: 0 },
     offpeak: { start: '00:30', end: '08:30' },
+    /** Set by the install OOBE; empty means the user never chose. */
+    configuredAt: '',
     maxFiles: 80,
     maxBytes: 262144,
   },
