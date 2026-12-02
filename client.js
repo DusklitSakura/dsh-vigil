@@ -4140,7 +4140,6 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           'data-kind': cardGrade,
           title: gradeTitle,
         },
-        ai ? h('span', { className: 'dsh-vigil-audit-grade-ai' }, t('aiAuditAiPrefix')) : null,
         h('span', { className: 'dsh-vigil-audit-grade-dot', 'aria-hidden': true }),
         gradePrefix !== ''
           ? h(React.Fragment, null,
