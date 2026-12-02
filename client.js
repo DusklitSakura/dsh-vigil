@@ -545,6 +545,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditDetailLimitations: '局限',
       aiAuditDetailTokens: '{tokens} tokens',
       aiAuditAiPrefix: 'AI',
+      staticPrefix: '静态',
+      staticGradeHigh: '静态·高风险',
+      staticGradeSuspicious: '静态·可疑',
       auditCacheHit: '缓存复用',
       auditCacheHitHint: '内容未变化，复用已签名的审计结论',
       installLater: '稍后处理',
@@ -1075,6 +1078,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditDetailLimitations: 'Limitations',
       aiAuditDetailTokens: '{tokens} tokens',
       aiAuditAiPrefix: 'AI',
+      staticPrefix: 'Static',
+      staticGradeHigh: 'Static · high risk',
+      staticGradeSuspicious: 'Static · suspicious',
       auditCacheHit: 'Cache reused',
       auditCacheHitHint: 'Content unchanged; reusing the signed audit verdict',
       installLater: 'Later',
@@ -4096,7 +4102,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       // more telling signal); the static blocker/review counts stay below it.
       const cardGrade = unscanned && !ai ? 'unscanned' : ai ? aiRiskKind : staticGrade.kind
       const gradeText = unscanned && !ai ? t('installUnscanned') : ai ? aiRiskText : t(staticGrade.key)
-      const gradeTitle = ai ? `${t('aiAuditAiPrefix')} ${aiRiskText}` : gradeText
+      // Prefix distinguishes the semantic AI verdict from the deterministic
+      // static scan: "AI · 中风险" vs "静态 · 高风险".
+      const gradePrefix = unscanned && !ai ? '' : t(ai ? 'aiAuditAiPrefix' : 'staticPrefix')
+      const gradeTitle = unscanned && !ai
+        ? gradeText
+        : `${gradePrefix} · ${gradeText}`
       const metaText = [reason, audit?.at ? formatWhen(audit.at) : null].filter(Boolean).join(' · ')
       return h('li', {
         className: 'dsh-vigil-audit-card',
@@ -4131,16 +4142,21 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         },
         ai ? h('span', { className: 'dsh-vigil-audit-grade-ai' }, t('aiAuditAiPrefix')) : null,
         h('span', { className: 'dsh-vigil-audit-grade-dot', 'aria-hidden': true }),
+        gradePrefix !== ''
+          ? h(React.Fragment, null,
+            h('span', { className: 'dsh-vigil-audit-grade-prefix' }, gradePrefix),
+            h('span', { className: 'dsh-vigil-audit-grade-sep', 'aria-hidden': true }, ' · '))
+          : null,
         gradeText)),
       blockers > 0 || review > 0 || previews.length > 0
         ? h('div', { className: 'dsh-vigil-audit-card-findings' },
           blockers > 0 || review > 0
             ? h('div', { className: 'dsh-vigil-audit-counts' },
               blockers > 0
-                ? h('span', { className: 'dsh-vigil-audit-count', 'data-kind': 'deny' }, `${t('sevBlocker')} ${blockers}`)
+                ? h('span', { className: 'dsh-vigil-audit-count', 'data-kind': 'deny' }, `${t('staticGradeHigh')} ${blockers}`)
                 : null,
               review > 0
-                ? h('span', { className: 'dsh-vigil-audit-count', 'data-kind': 'ask' }, `${t('sevReview')} ${review}`)
+                ? h('span', { className: 'dsh-vigil-audit-count', 'data-kind': 'ask' }, `${t('staticGradeSuspicious')} ${review}`)
                 : null)
             : null,
           previews.length > 0
