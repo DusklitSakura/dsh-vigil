@@ -473,6 +473,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiPricingBundled: '官方价：内置快照',
       aiPricingSyncDone: '已同步官方价',
       aiPricingSyncFailed: '同步官方价失败',
+      aiHolidayYears: '节假日 {years}',
       aiAuditPricingSourceCustom: '自定义价',
       aiAuditPricingCardLine: '{source} · {period} · 输入 ¥{input}/百万 · 输出 ¥{output}/百万',
       aiAuditPricingCardLineCustom: '{source} · 输入 ¥{input}/百万 · 输出 ¥{output}/百万',
@@ -1002,6 +1003,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiPricingBundled: 'Official price: bundled snapshot',
       aiPricingSyncDone: 'Official prices synced',
       aiPricingSyncFailed: 'Failed to sync official prices',
+      aiHolidayYears: 'holidays {years}',
       aiAuditPricingSourceCustom: 'Custom price',
       aiAuditPricingCardLine: '{source} · {period} · input ¥{input}/1M · output ¥{output}/1M',
       aiAuditPricingCardLineCustom: '{source} · input ¥{input}/1M · output ¥{output}/1M',
@@ -4337,10 +4339,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const pricingSync = state.pricingSync
         ?? feedPrices?.snapshot
         ?? null
+      const holidaySync = state.holidaySync ?? null
+      const holidayYears = Array.isArray(holidaySync?.years) && holidaySync.years.length > 0
+        ? ` · ${t('aiHolidayYears').replace('{years}', holidaySync.years.join('/'))}`
+        : ''
       const syncLine = pricingSync
         ? (pricingSync.source === 'remote' && typeof pricingSync.fetchedAt === 'string'
-          ? t('aiPricingSynced').replace('{when}', formatWhen(pricingSync.fetchedAt))
-          : t('aiPricingBundled'))
+          ? `${t('aiPricingSynced').replace('{when}', formatWhen(pricingSync.fetchedAt))}${holidayYears}`
+          : `${t('aiPricingBundled')}${holidayYears}`)
         : ''
       const syncOfficial = () => {
         if (syncBusy) return
@@ -4357,9 +4363,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             const payload = await response.json().catch(() => null)
             if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
             const pricing = payload.pricing ?? {}
-            setSyncMessage(pricing.error
-              ? `${t('aiPricingSyncFailed')}：${String(pricing.error)}`
-              : t('aiPricingSyncDone'))
+            const holidays = payload.holidays ?? {}
+            setSyncMessage(pricing.error || holidays.error
+              ? `${t('aiPricingSyncFailed')}：${String(pricing.error ?? holidays.error)}`
+              : `${t('aiPricingSyncDone')}${Array.isArray(holidays.years) && holidays.years.length > 0 ? ` · ${t('aiHolidayYears').replace('{years}', holidays.years.join('/'))}` : ''}`)
             await refreshFeed()
           } catch (error) {
             setSyncMessage(`${t('aiPricingSyncFailed')}：${error instanceof Error ? error.message : String(error)}`)

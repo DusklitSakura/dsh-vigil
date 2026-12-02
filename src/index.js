@@ -52,6 +52,7 @@ import {
 import { killSwitchState, resolveConfig } from './config.js'
 import { Config } from './config-schema.js'
 import { configFingerprint, snapshotConfig } from './live-config.js'
+import { createHolidaySync } from './holiday-sync.js'
 import { createPricingSync } from './pricing-sync.js'
 import { registerTools } from './tools.js'
 import { getRulePack } from './rules/pack.js'
@@ -290,6 +291,54 @@ export async function apply(ctx, config) {
     if (snapshot().aiAudit?.enabled !== true) return
     pricingSync.refresh().catch(() => {})
   }
+  /**
+   * Online PRC holiday calendar (chinese-days yearly JSON → disk cache). Same
+   * live-getter policy as the price sync: `enabled`/`intervalHours` follow the
+   * live config without recreating the object or dropping the loaded years. The
+   * cache path comes from the initial config snapshot because the state
+   * directory does not move.
+   * @type {ReturnType<typeof createHolidaySync>|null}
+   */
+  const holidaySync = (() => {
+    try {
+      const resolved = resolveConfig(snapshot()).config
+      return createHolidaySync({
+        file: resolved.paths.holidaySnapshotFile,
+        enabled: () => snapshotConfig(config).aiAudit?.pricing?.holidaySync !== false,
+        intervalHours: () => Number(snapshotConfig(config).aiAudit?.pricing?.holidayIntervalHours) || 168,
+        logger,
+      })
+    } catch (error) {
+      logger.warn(`[dsh-vigil] 法定节假日同步初始化失败，继续使用内置节假日表：${String(error)}`)
+      return null
+    }
+  })()
+  /** Holiday set for `resolvePricing`; `null` keeps the bundled 2026 table. */
+  const getHolidays = () => {
+    try {
+      return holidaySync?.current().holidays ?? null
+    } catch {
+      return null
+    }
+  }
+  /** Bounded holiday-sync status for the settings card, feed and route. */
+  const getHolidayStatus = () => {
+    try {
+      return holidaySync?.status() ?? null
+    } catch {
+      return null
+    }
+  }
+  /**
+   * Warm the holiday calendar in the background, for the same reason as the
+   * price cache: only the paid audit uses it, and a failure is never fatal.
+   * @returns {void}
+   */
+  const warmHolidaySync = () => {
+    if (!holidaySync) return
+    if (snapshot().aiAudit?.enabled !== true) return
+    holidaySync.refresh().catch(() => {})
+  }
   const isDisabled = () => Boolean(runtime) && killSwitchState(runtime.config, { existsSync }).active
   const acquireAudit = (nextConfig, logger) => acquireAuditLog(nextConfig, logger)
   // One queue for the plugin lifetime: pending 允许/拒绝 answers must survive a
@@ -499,7 +548,7 @@ export async function apply(ctx, config) {
     }
     refreshing = (async () => {
       try {
-        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), getPricingSnapshot, getPricingSync, aiSaveCache: saveAiAuditCache })
+        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), getPricingSnapshot, getPricingSync, getHolidays, getHolidayStatus, aiSaveCache: saveAiAuditCache })
         const previous = runtime
         // Canary: a bait file under the state dir whose token is watched in
         // outbound requests. Planted per generation so the token rotates.
@@ -553,9 +602,11 @@ export async function apply(ctx, config) {
         })
         scheduleSageProvision()
         scheduleSageUpdate()
-        // A config save may have enabled the AI audit or the price sync: warm
-        // the cache now (TTL-guarded), so the next estimate already uses it.
+        // A config save may have enabled the AI audit or the online sources:
+        // warm the caches now (TTL-guarded), so the next estimate already uses
+        // them without blocking the settings save.
         warmPricingSync()
+        warmHolidaySync()
         if (previous?.quarantine && previous.quarantine !== runtime.quarantine) {
           // The old facade only closes over config; nothing to release.
         }
@@ -826,11 +877,13 @@ export async function apply(ctx, config) {
   // Initial generation. It must exist before the wrappers below can run.
   // Keep every dependency the refresh path passes: a missing dep here leaves
   // optional features (AI audit) dead until the next config-driven rebuild.
-  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), getPricingSnapshot, getPricingSync, aiSaveCache: saveAiAuditCache })
+  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), getPricingSnapshot, getPricingSync, getHolidays, getHolidayStatus, aiSaveCache: saveAiAuditCache })
 
-  // Activation warm-up: refresh the online price cache in the background when
-  // the paid audit is enabled (never blocks activation, never throws).
+  // Activation warm-up: refresh the online price table and holiday calendar in
+  // the background when the paid audit is enabled (never blocks activation,
+  // never throws).
   warmPricingSync()
+  warmHolidaySync()
 
   const hookWrapper = async (exec, next) => {
     ensureFresh()
@@ -945,6 +998,8 @@ export async function apply(ctx, config) {
         runRulesUpdate,
         /** Manual `pricing-sync` action: force one online price-table refresh. */
         refreshPricingSync: () => pricingSync?.refresh({ force: true }),
+        /** Manual `pricing-sync` action also forces one holiday refresh. */
+        refreshHolidaySync: () => holidaySync?.refresh({ force: true }),
       }
       return routes.attach(connection, deps)
     }

@@ -235,9 +235,17 @@ export const DEFAULT_CONFIG = Object.freeze({
      * Price source: 'official' uses the DeepSeek CNY table (online-synced from
      * the official docs when possible, otherwise the built-in copy), resolved
      * against the current Beijing time; 'custom' uses `prices` below.
-     * `sync` enables the online refresh; `syncIntervalHours` is the cache TTL.
+     * `sync` enables the online price refresh; `syncIntervalHours` is its cache
+     * TTL. `holidaySync` enables the online PRC holiday-calendar refresh (falling
+     * back to the built-in 2026 table) and `holidayIntervalHours` is its TTL.
      */
-    pricing: { mode: 'official', sync: true, syncIntervalHours: 24 },
+    pricing: {
+      mode: 'official',
+      sync: true,
+      syncIntervalHours: 24,
+      holidaySync: true,
+      holidayIntervalHours: 168,
+    },
     /** Custom prices per 1M tokens (only read in 'custom' mode); 0 = not filled. */
     prices: { input: 0, output: 0 },
     offpeak: { start: '00:30', end: '08:30' },
@@ -381,6 +389,17 @@ export function resolveConfig(raw) {
     config.aiAudit.pricing.syncIntervalHours = DEFAULT_CONFIG.aiAudit.pricing.syncIntervalHours
   } else {
     config.aiAudit.pricing.syncIntervalHours = syncIntervalHours
+  }
+  if (typeof config.aiAudit.pricing.holidaySync !== 'boolean') {
+    warnings.push('aiAudit.pricing.holidaySync 必须是布尔值；已回退到 true')
+    config.aiAudit.pricing.holidaySync = DEFAULT_CONFIG.aiAudit.pricing.holidaySync
+  }
+  const holidayIntervalHours = Number(config.aiAudit.pricing.holidayIntervalHours)
+  if (!Number.isFinite(holidayIntervalHours) || holidayIntervalHours <= 0) {
+    warnings.push('aiAudit.pricing.holidayIntervalHours 必须是正数；已回退到 168')
+    config.aiAudit.pricing.holidayIntervalHours = DEFAULT_CONFIG.aiAudit.pricing.holidayIntervalHours
+  } else {
+    config.aiAudit.pricing.holidayIntervalHours = holidayIntervalHours
   }
   if (!isPlainObject(config.aiAudit.offpeak)) {
     config.aiAudit.offpeak = cloneDefault(DEFAULT_CONFIG.aiAudit.offpeak)
@@ -595,7 +614,7 @@ function validateStringArrays(config, warnings) {
 /**
  * Derive absolute state paths from the resolved configuration.
  * @param {any} config
- * @returns {{ dshHome: string, stateDir: string, quarantineDir: string, auditDir: string, aiAuditDir: string, auditCacheDir: string, integrityDir: string, baselineFile: string, canaryFile: string, killSwitchFile: string, pricingSnapshotFile: string }}
+ * @returns {{ dshHome: string, stateDir: string, quarantineDir: string, auditDir: string, aiAuditDir: string, auditCacheDir: string, integrityDir: string, baselineFile: string, canaryFile: string, killSwitchFile: string, pricingSnapshotFile: string, holidaySnapshotFile: string }}
  */
 export function derivePaths(config) {
   const dshHome = getDshHome()
@@ -614,6 +633,8 @@ export function derivePaths(config) {
     killSwitchFile: config?.killSwitch?.path ? resolvePath(config.killSwitch.path, dshHome) : join(stateDir, 'DISABLED'),
     /** Cached online DeepSeek price table (see `./pricing-sync.js`). */
     pricingSnapshotFile: join(stateDir, 'pricing-snapshot.json'),
+    /** Cached online PRC holiday calendar (see `./holiday-sync.js`). */
+    holidaySnapshotFile: join(stateDir, 'holiday-snapshot.json'),
   }
 }
 

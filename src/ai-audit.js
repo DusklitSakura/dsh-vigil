@@ -64,9 +64,9 @@ export const AI_SOURCE_SKIPPED_DIRECTORIES = Object.freeze(['node_modules', '.gi
  *
  * The rule follows the effective pricing mode:
  *   - `official` (the default): the official Beijing peak schedule is the
- *     authority, so off-peak is simply `!isPeakAt(now)` (weekday 09:00–12:00
- *     and 14:00–18:00 are peak; nights, lunch break, weekends and PRC statutory
- *     holidays are off-peak);
+ *     authority, so off-peak is simply `!isPeakAt(now, holidays)` (weekday
+ *     09:00–12:00 and 14:00–18:00 are peak; nights, lunch break, weekends and
+ *     PRC statutory holidays are off-peak);
  *   - `custom`: the configured `offpeak.start/end` window (windows crossing
  *     midnight are supported, `start === end` means "always low price").
  *
@@ -75,10 +75,11 @@ export const AI_SOURCE_SKIPPED_DIRECTORIES = Object.freeze(['node_modules', '.gi
  * @param {Date} now
  * @param {{ start?: string, end?: string }} [window] custom-mode window
  * @param {'official'|'custom'} [mode] effective pricing mode
+ * @param {unknown} [holidays] optional online-synced holiday set in official mode
  * @returns {boolean}
  */
-export function isOffpeak(now, window, mode = window ? 'custom' : 'official') {
-  if (mode !== 'custom') return !isPeakAt(now)
+export function isOffpeak(now, window, mode = window ? 'custom' : 'official', holidays = null) {
+  if (mode !== 'custom') return !isPeakAt(now, holidays)
   const start = parseClock(window?.start) ?? parseClock('00:30')
   const end = parseClock(window?.end) ?? parseClock('08:30')
   const minutes = now.getHours() * 60 + now.getMinutes()
@@ -569,6 +570,8 @@ function safeFileName(value) {
  *   saveCache?: (payload: object) => void,
  *   getPricingSnapshot?: () => any,
  *   getPricingSync?: () => any,
+ *   getHolidays?: () => any,
+ *   getHolidayStatus?: () => any,
  * }} options
  */
 export function createAiAudit(options) {
@@ -581,6 +584,10 @@ export function createAiAudit(options) {
   // optional: without them the built-in OFFICIAL_PRICES table is used.
   const getPricingSnapshot = typeof options.getPricingSnapshot === 'function' ? options.getPricingSnapshot : () => null
   const getPricingSync = typeof options.getPricingSync === 'function' ? options.getPricingSync : null
+  // Online PRC holiday calendar (see `./holiday-sync.js`). Optional as well:
+  // without it the bundled CN_HOLIDAYS_2026 table decides peak/off-peak.
+  const getHolidays = typeof options.getHolidays === 'function' ? options.getHolidays : () => null
+  const getHolidayStatus = typeof options.getHolidayStatus === 'function' ? options.getHolidayStatus : null
   const readMeta = typeof options.readMeta === 'function' ? options.readMeta : readPluginMeta
   const state = {
     status: /** @type {'idle'|'running'|'done'|'error'|'deferred'} */ ('idle'),
@@ -679,9 +686,46 @@ export function createAiAudit(options) {
     }
   }
 
+  /**
+   * Optional online holiday set for the peak/off-peak rule. The sync is
+   * advisory: when it is unavailable (or fails validation inside
+   * `resolvePricing`) the bundled 2026 table is used, so a network failure never
+   * changes billing correctness or blocks a run.
+   * @returns {Set<string>|string[]|object|null}
+   */
+  function holidaysArgument() {
+    try {
+      return getHolidays()
+    } catch {
+      return null
+    }
+  }
+
+  /** Bounded online holiday-sync status for the settings card and the feed. */
+  function holidaySyncStatus() {
+    if (typeof getHolidayStatus !== 'function') return null
+    let status = null
+    try {
+      status = getHolidayStatus()
+    } catch {
+      return null
+    }
+    if (!status || typeof status !== 'object') return null
+    return {
+      enabled: status.enabled !== false,
+      source: status.source === 'remote' ? 'remote' : 'bundled',
+      fetchedAt: typeof status.fetchedAt === 'string' ? status.fetchedAt : null,
+      years: Array.isArray(status.years)
+        ? status.years.filter(year => Number.isInteger(year)).slice(0, 8)
+        : [],
+      error: typeof status.error === 'string' && status.error !== '' ? status.error : null,
+      stale: status.stale === true,
+    }
+  }
+
   /** Full official/custom pricing detail for one model at one instant. */
   function pricingFor(model, at) {
-    return resolvePricing(config, model ?? configuredModel(), at ?? new Date(), pricingSnapshotArgument())
+    return resolvePricing(config, model ?? configuredModel(), at ?? new Date(), pricingSnapshotArgument(), holidaysArgument())
   }
 
   /**
@@ -709,7 +753,7 @@ export function createAiAudit(options) {
    * @returns {ReturnType<typeof resolvePricing>}
    */
   function currentPrices() {
-    return resolvePricing(config, summaryPricingModel(), new Date(), pricingSnapshotArgument())
+    return resolvePricing(config, summaryPricingModel(), new Date(), pricingSnapshotArgument(), holidaysArgument())
   }
 
   /** Model catalogue for the settings/OOBE pickers. */
@@ -1275,6 +1319,13 @@ export function createAiAudit(options) {
        */
       pricingSync: pricingSyncStatus(),
       /**
+       * Online holiday-calendar sync state: `source` is `remote` when a
+       * downloaded calendar is in use, `bundled` when the built-in 2026 table is
+       * the fallback. `years` lists the covered calendar years; `error` is
+       * shown by the settings card and never fails an audit.
+       */
+      holidaySync: holidaySyncStatus(),
+      /**
        * Cumulative AI-audit spend ledger: `{ total, count, currency, byPlugin }`.
        * `total` is the money spent across every successful run (CNY), `count`
        * counts successful runs (including runs whose cost was unknown), and
@@ -1318,7 +1369,7 @@ export function createAiAudit(options) {
    * @returns {boolean}
    */
   function isOffpeakNow(now = new Date()) {
-    return isOffpeak(now, aiConfig()?.offpeak, pricingMode())
+    return isOffpeak(now, aiConfig()?.offpeak, pricingMode(), holidaysArgument())
   }
 
   /** Whether an automatic install-time run should happen now. */
@@ -1326,7 +1377,7 @@ export function createAiAudit(options) {
     if (!enabled()) return { run: false, reason: 'disabled' }
     const when = aiConfig()?.when === 'always' ? 'always' : 'offpeak'
     if (when === 'always') return { run: true, reason: 'always' }
-    if (isOffpeak(now, aiConfig()?.offpeak, pricingMode())) return { run: true, reason: 'offpeak' }
+    if (isOffpeak(now, aiConfig()?.offpeak, pricingMode(), holidaysArgument())) return { run: true, reason: 'offpeak' }
     return { run: false, reason: 'outside-window' }
   }
 

@@ -260,6 +260,13 @@ export function buildAuditFeed(runtime, deps, options = {}) {
       rules: Number(sage.rules) || 0,
       describe: typeof runtime?.sage?.describe === 'function' ? runtime.sage.describe() : '',
     },
+    /**
+     * Full AI-audit summary, including the online price-table state
+     * (`aiAudit.pricingSync`) and the online holiday-calendar state
+     * (`aiAudit.holidaySync`), so the page can label remote vs bundled pricing
+     * without a second request. Both are advisory; a sync failure never blocks
+     * an audit.
+     */
     aiAudit: aiSummary,
     quarantine: quarantineView(runtime?.quarantine),
     installAudits: (() => {

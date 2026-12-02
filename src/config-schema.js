@@ -169,6 +169,8 @@ function buildSchema(schema) {
       mode: text('official').volatile().description('official 使用 DeepSeek 官方价目表并按北京时间自动选择峰谷价；custom 使用下方自定义单价'),
       sync: flag(true).volatile().description('在线同步官方价目表（抓取官方文档 Markdown；失败回退内置价目表）'),
       syncIntervalHours: count(24).volatile().description('在线价目表缓存有效期（小时）'),
+      holidaySync: flag(true).volatile().description('在线同步中国法定节假日（chinese-days 年度 JSON；失败回退内置 2026 年表）'),
+      holidayIntervalHours: count(168).volatile().description('在线法定节假日缓存有效期（小时）'),
     }),
     prices: schema.object({
       input: count(0).volatile().description('自定义输入单价（元/百万 token，仅 custom 模式，0 = 未填）'),

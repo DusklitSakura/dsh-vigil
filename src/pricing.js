@@ -17,8 +17,10 @@
  *     be peak, so no separate make-up-day table is needed.
  *
  * The holiday table is data, not logic: it must be refreshed every year from
- * the State Council holiday arrangement. Only 2026 is shipped today; dates
- * outside the table fall back to the weekday/weekend rule.
+ * the State Council holiday arrangement. Only 2026 is shipped as a fallback;
+ * `./holiday-sync.js` downloads the current and next year at runtime and the
+ * consumer injects that set into {@link isPeakAt}/{@link resolvePricing}. Dates
+ * outside any known table fall back to the weekday/weekend rule.
  *
  * @module dsh-vigil/pricing
  */
@@ -95,8 +97,75 @@ function expandHolidayRanges(ranges) {
 /** PRC statutory holidays in 2026 (`YYYY-MM-DD`, Beijing calendar). */
 export const CN_HOLIDAYS_2026 = Object.freeze(expandHolidayRanges(HOLIDAY_RANGES_2026))
 
-/** O(1) holiday lookup; empty outside the shipped year. */
+/** O(1) holiday lookup for the bundled fallback table. */
 const HOLIDAY_SET = new Set(CN_HOLIDAYS_2026)
+
+/** Sanity bound for a holiday set injected by `./holiday-sync.js`. */
+const MAX_INJECTED_HOLIDAYS = 400
+/** Accepted year span around the current Beijing year: `[current-2, current+2]`. */
+const HOLIDAY_YEAR_RADIUS = 2
+
+/**
+ * Whether a value is a real `YYYY-MM-DD` calendar day (2026-02-30 is rejected).
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isRealDay(value) {
+  if (typeof value !== 'string') return false
+  const epoch = dayEpoch(value)
+  if (epoch === null) return false
+  return new Date(epoch).toISOString().slice(0, 10) === value
+}
+
+/**
+ * Normalize an injected holiday collection into a validated set.
+ *
+ * The whole collection is rejected (returns `null` ⇒ the bundled table wins)
+ * when any entry is malformed, out of the accepted year window or when the list
+ * is implausibly large: partially trusted data would silently bill some
+ * holidays at the peak price.
+ * @param {unknown} holidays `Set<string>`, `string[]` or an object map
+ * @returns {Set<string>|null}
+ */
+function normalizeInjectedHolidays(holidays) {
+  if (holidays === null || holidays === undefined) return null
+  /** @type {unknown[]} */
+  let entries
+  if (holidays instanceof Set) entries = [...holidays]
+  else if (Array.isArray(holidays)) entries = holidays
+  else if (typeof holidays === 'object') entries = Object.keys(holidays)
+  else return null
+  if (entries.length > MAX_INJECTED_HOLIDAYS) return null
+  const parts = beijingParts(new Date())
+  const currentYear = parts ? Number(parts.date.slice(0, 4)) : new Date().getUTCFullYear()
+  if (!Number.isInteger(currentYear)) return null
+  /** @type {Set<string>} */
+  const out = new Set()
+  for (const value of entries) {
+    if (!isRealDay(value)) return null
+    const year = Number(value.slice(0, 4))
+    if (year < currentYear - HOLIDAY_YEAR_RADIUS || year > currentYear + HOLIDAY_YEAR_RADIUS) return null
+    out.add(value)
+  }
+  return out
+}
+
+/**
+ * Whether a Beijing calendar date is a PRC statutory holiday.
+ *
+ * An injected list (from `./holiday-sync.js`) wins when it is valid; without
+ * one (or when it fails validation) the bundled {@link CN_HOLIDAYS_2026} table
+ * is used. An empty collection means "no known holidays", not "use the
+ * fallback".
+ * @param {string} dateKey `YYYY-MM-DD` (Beijing calendar)
+ * @param {unknown} [holidays] `Set<string>`, `string[]` or object map
+ * @returns {boolean}
+ */
+export function isHolidayDate(dateKey, holidays = null) {
+  const injected = normalizeInjectedHolidays(holidays)
+  if (injected !== null) return injected.has(dateKey)
+  return HOLIDAY_SET.has(dateKey)
+}
 
 /**
  * Convert a `Date` or an ISO string to Beijing calendar parts.
@@ -129,15 +198,17 @@ export function beijingParts(at = new Date()) {
 /**
  * Whether `at` falls inside a Beijing-time peak pricing window.
  * @param {Date|string|number} [at]
+ * @param {unknown} [holidays] optional online-synced holiday set (see
+ *   `./holiday-sync.js`); absent/invalid uses the bundled 2026 table
  * @returns {boolean}
  */
-export function isPeakAt(at = new Date()) {
+export function isPeakAt(at = new Date(), holidays = null) {
   const parts = beijingParts(at)
   if (!parts) return false
   // Saturday (6) and Sunday (0) are off-peak all day; make-up workdays are
   // deliberately not peak either.
   if (parts.weekday === 0 || parts.weekday === 6) return false
-  if (HOLIDAY_SET.has(parts.date)) return false
+  if (isHolidayDate(parts.date, holidays)) return false
   return PEAK_WINDOWS_MINUTES.some(window => parts.minutes >= window.start && parts.minutes < window.end)
 }
 
@@ -208,15 +279,17 @@ function normalizePricingSnapshot(value) {
  * @param {Date|string|number} [at]
  * @param {any} [seriesTable] optional remote snapshot series table (validated by
  *   {@link resolvePricing}); `null`/absent uses {@link OFFICIAL_PRICES}.
+ * @param {unknown} [holidays] optional online-synced holiday set
+ *   (see `./holiday-sync.js`); absent uses the bundled table.
  * @returns {{
  *   hit: number, input: number, output: number, peak: boolean,
  *   currency: 'CNY', unit: 'per1M', model: string, series: 'flash'|'pro', matched: boolean,
  *   at: string|null,
  * }}
  */
-export function officialPriceFor(model, at = new Date(), seriesTable = null) {
+export function officialPriceFor(model, at = new Date(), seriesTable = null, holidays = null) {
   const parts = beijingParts(at)
-  const peak = isPeakAt(at)
+  const peak = isPeakAt(at, holidays)
   const index = peak ? 1 : 0
   const { series, matched } = priceSeriesFor(model)
   const table = seriesTable ?? OFFICIAL_PRICES[series]
@@ -247,12 +320,15 @@ function priceNumber(value) {
  * fields (0 means "not filled in"); every other value uses the official table.
  * The optional fourth argument is the online-sync snapshot: when it carries a
  * valid series table that table wins over {@link OFFICIAL_PRICES}; the detail
- * says whether the remote snapshot or the bundled fallback was used.
+ * says whether the remote snapshot or the bundled fallback was used. The
+ * optional fifth argument is the online-synced holiday set (see
+ * `./holiday-sync.js`); without it the bundled 2026 table decides peak/off-peak.
  * @param {any} config resolved plugin configuration
  * @param {unknown} model resolved model id ('' when unknown)
  * @param {Date|string|number} [at]
  * @param {any} [snapshot] optional online-sync snapshot (raw table or
  *   `{ snapshot, fetchedAt, url }`; see `./pricing-sync.js`)
+ * @param {unknown} [holidays] optional online-synced holiday set
  * @returns {{
  *   source: 'official'|'custom', mode: 'official'|'custom',
  *   input: number, output: number, hit: number|null, peak: boolean,
@@ -261,7 +337,7 @@ function priceNumber(value) {
  *   snapshot: { source: 'remote'|'bundled', fetchedAt: string|null, url: string|null },
  * }}
  */
-export function resolvePricing(config, model, at = new Date(), snapshot = null) {
+export function resolvePricing(config, model, at = new Date(), snapshot = null, holidays = null) {
   const parts = beijingParts(at)
   const configuredMode = config?.aiAudit?.pricing?.mode
   if (configuredMode === 'custom') {
@@ -276,7 +352,7 @@ export function resolvePricing(config, model, at = new Date(), snapshot = null) 
       // No cache-hit token price is configured manually: the estimate uses the
       // full input price (an upper bound) and says so in the cost detail.
       hit: null,
-      peak: isPeakAt(at),
+      peak: isPeakAt(at, holidays),
       currency: PRICE_CURRENCY,
       unit: PRICE_UNIT,
       model: String(model ?? ''),
@@ -291,7 +367,7 @@ export function resolvePricing(config, model, at = new Date(), snapshot = null) 
   const resolved = normalizePricingSnapshot(snapshot)
   const { series } = priceSeriesFor(model)
   const remoteTable = resolved ? usableSnapshotTable(resolved.table?.[series]) : null
-  const official = officialPriceFor(model, at, remoteTable)
+  const official = officialPriceFor(model, at, remoteTable, holidays)
   /** @type {any} */
   const detail = {
     source: 'official',
