@@ -148,6 +148,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       otherSection: '其他',
       notifySection: '提示与审批',
       unitMiB: 'MiB',
+      unitKB: 'KB',
       unitMs: '毫秒',
       unitHours: '小时',
       unitFiles: '个',
@@ -435,12 +436,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       optPricingOfficial: '官方价（自动）',
       optPricingCustom: '自定义',
       hintAiAuditPricingMode: '官方价按 DeepSeek 官方价目表和北京时间峰谷自动计算；自定义使用下方单价。',
+      aiAuditOfficialOffpeakNote: '官方模式下低价时段按官方峰谷自动判断：工作日 09–12、14–18 为高峰，其余时段、周末与法定节假日为空闲，无需手填。',
       hintAiAuditPriceInput: '仅自定义计费使用（元/百万 token）',
       hintAiAuditPriceOutput: '仅自定义计费使用（元/百万 token）',
       labelAiAuditOffpeakStart: '低价时段开始（HH:MM）',
       labelAiAuditOffpeakEnd: '低价时段结束（HH:MM）',
       labelAiAuditMaxFiles: '单次最多文件数',
       labelAiAuditMaxBytes: '单次最多字节数',
+      labelAiAuditMaxBytesUnit: '单次最多字节数（KB）',
       installOobeTitle: '安装设置：安全策略',
       installOobeNote: '这些会写入守夜人设置，之后可在 设置 → 守夜人 修改。',
       installOobeQuarantine: '启用隔离区',
@@ -491,6 +494,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRunDone: '{risk} · {count} 条发现{cost}',
       aiAuditRunFailed: 'AI 审计失败',
       aiAuditLastRun: '上次：{risk} · {count} 条发现{cost}',
+      aiSpendSummary: 'AI 审计共花费 ¥{total}（累计 {count} 次）· 本次 ¥{last}',
+      aiSpendNone: '还没有 AI 审计花费',
+      aiThisRunCost: '本次 ¥{cost}',
+      aiThisRunCostUnknown: '本次 —',
       aiAuditTarget: '目标：{name}',
       aiAuditPickTarget: '选择要检查的插件',
       aiAuditNoTarget: '暂无可审计的插件',
@@ -522,7 +529,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRiskLow: '低风险',
       aiAuditRowLabel: 'AI',
       aiAuditRowLine: '{risk} · {count} 条发现{cost}',
-      aiAuditRowFindings: '{count} 条发现{cost}',
+      aiAuditRowFindings: '{count} 条发现 · {cost}',
       aiAuditRowButton: 'AI 审计',
       aiAuditFindingButton: 'AI 分析此条',
       aiAuditAll: '全部 AI 审计',
@@ -669,6 +676,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       otherSection: 'Other',
       notifySection: 'Notices and approval alerts',
       unitMiB: 'MiB',
+      unitKB: 'KB',
       unitMs: 'ms',
       unitHours: 'hours',
       unitFiles: 'files',
@@ -957,12 +965,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       optPricingOfficial: 'Official price (auto)',
       optPricingCustom: 'Custom',
       hintAiAuditPricingMode: 'Official price follows the DeepSeek official price list and Beijing-time peak/off-peak windows; custom uses the unit prices below.',
+      aiAuditOfficialOffpeakNote: 'In official mode the low-price window is derived from the official schedule: workdays 09–12 and 14–18 are peak, other times, weekends and statutory holidays are off-peak — no manual entry needed.',
       hintAiAuditPriceInput: 'Only used in custom pricing (CNY per 1M tokens)',
       hintAiAuditPriceOutput: 'Only used in custom pricing (CNY per 1M tokens)',
       labelAiAuditOffpeakStart: 'Low-price window start (HH:MM)',
       labelAiAuditOffpeakEnd: 'Low-price window end (HH:MM)',
       labelAiAuditMaxFiles: 'Max files per scan',
       labelAiAuditMaxBytes: 'Max bytes per scan',
+      labelAiAuditMaxBytesUnit: 'Max bytes per scan (KB)',
       installOobeTitle: 'Install setup: safety policy',
       installOobeNote: 'These values are written to the Vigil settings; change them later in Settings → Vigil.',
       installOobeQuarantine: 'Enable quarantine',
@@ -1013,6 +1023,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRunDone: '{risk} · {count} findings{cost}',
       aiAuditRunFailed: 'AI audit failed',
       aiAuditLastRun: 'Last: {risk} · {count} findings{cost}',
+      aiSpendSummary: 'AI audits cost ¥{total} in total ({count} runs) · this run ¥{last}',
+      aiSpendNone: 'No AI audit spend yet',
+      aiThisRunCost: 'this run ¥{cost}',
+      aiThisRunCostUnknown: 'this run —',
       aiAuditTarget: 'Target: {name}',
       aiAuditPickTarget: 'Choose a plugin to audit',
       aiAuditNoTarget: 'No plugin available to audit',
@@ -1044,7 +1058,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRiskLow: 'low risk',
       aiAuditRowLabel: 'AI',
       aiAuditRowLine: '{risk} · {count} findings{cost}',
-      aiAuditRowFindings: '{count} findings{cost}',
+      aiAuditRowFindings: '{count} findings · {cost}',
       aiAuditRowButton: 'AI audit',
       aiAuditFindingButton: 'Analyze this',
       aiAuditAll: 'Audit all with AI',
@@ -1268,12 +1282,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           { path: 'aiAudit.enabled', type: 'switch', labelKey: 'labelAiAuditEnabled', hintKey: 'hintAiAuditEnabled' },
           { path: 'aiAudit.when', type: 'select', labelKey: 'labelAiAuditWhen', options: [{ value: 'offpeak', labelKey: 'aiAuditWhenOffpeak' }, { value: 'always', labelKey: 'aiAuditWhenAlways' }] },
           { path: 'aiAudit.pricing.mode', type: 'select', labelKey: 'labelAiAuditPricingMode', options: [{ value: 'official', labelKey: 'optPricingOfficial' }, { value: 'custom', labelKey: 'optPricingCustom' }], hintKey: 'hintAiAuditPricingMode' },
-          { path: 'aiAudit.prices.input', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceInput', hintKey: 'hintAiAuditPriceInput', min: 0, step: 0.1 },
-          { path: 'aiAudit.prices.output', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceOutput', hintKey: 'hintAiAuditPriceOutput', min: 0, step: 0.1 },
-          { path: 'aiAudit.offpeak.start', type: 'text', labelKey: 'labelAiAuditOffpeakStart' },
-          { path: 'aiAudit.offpeak.end', type: 'text', labelKey: 'labelAiAuditOffpeakEnd' },
+          { path: 'aiAudit.prices.input', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceInput', hintKey: 'hintAiAuditPriceInput', min: 0, step: 0.1, visibleWhen: { path: 'aiAudit.pricing.mode', value: 'custom' } },
+          { path: 'aiAudit.prices.output', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceOutput', hintKey: 'hintAiAuditPriceOutput', min: 0, step: 0.1, visibleWhen: { path: 'aiAudit.pricing.mode', value: 'custom' } },
+          { path: 'aiAudit.offpeak.start', type: 'text', labelKey: 'labelAiAuditOffpeakStart', visibleWhen: { path: 'aiAudit.pricing.mode', value: 'custom' } },
+          { path: 'aiAudit.offpeak.end', type: 'text', labelKey: 'labelAiAuditOffpeakEnd', visibleWhen: { path: 'aiAudit.pricing.mode', value: 'custom' } },
           { path: 'aiAudit.maxFiles', type: 'number', labelKey: 'labelAiAuditMaxFiles', min: 1, step: 10, unitKey: 'unitFiles' },
-          { path: 'aiAudit.maxBytes', type: 'number', labelKey: 'labelAiAuditMaxBytes', min: 1024, step: 1024 },
+          { path: 'aiAudit.maxBytes', type: 'number', labelKey: 'labelAiAuditMaxBytes', min: 1, step: 1, unitKey: 'unitKB', factor: 1024 },
         ],
       },
       {
@@ -1409,6 +1423,16 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         node = node[key]
       }
       return node
+    }
+
+    /**
+     * Conditional form fields: `visibleWhen` names a draft path and the value
+     * that must be present for the row to render. A draft without the path yet
+     * (settings still loading) hides the row instead of showing a stale one.
+     */
+    function fieldVisible(field, draft) {
+      if (!field.visibleWhen) return true
+      return getPath(draft, field.visibleWhen.path) === field.visibleWhen.value
     }
 
     /** Immutable set by dotted path. */
@@ -1998,6 +2022,23 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const numeric = Number(value)
       if (!Number.isFinite(numeric)) return '—'
       return String(Math.round(numeric * 10000) / 10000)
+    }
+
+    /**
+     * CNY amount with at most four decimals and no trailing zeros ("0" stays
+     * "0", "1.5000" becomes "1.5"). Callers prefix the currency symbol.
+     */
+    function formatMoneyValue(value) {
+      if (value === null || value === undefined || value === '') return '—'
+      const numeric = Number(value)
+      if (!Number.isFinite(numeric)) return '—'
+      return String(Math.round(numeric * 10000) / 10000)
+    }
+
+    /** CNY amount including the symbol; an unknown value stays an em dash. */
+    function formatMoney(value) {
+      const text = formatMoneyValue(value)
+      return text === '—' ? '—' : `¥${text}`
     }
 
     /** Approximate size for the oversized-coverage hint; KB below 1 MiB. */
@@ -3980,12 +4021,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const ai = audit?.ai
       const aiRiskKind = ai?.risk === 'high' ? 'deny' : ai?.risk === 'medium' ? 'ask' : 'allow'
       const aiRiskText = ai ? aiAuditRiskLabel(ai.risk, t) : ''
-      const aiCost = ai?.cost != null ? ` · ¥${Number(ai.cost).toFixed(4)}` : ''
+      const aiCostText = ai?.cost != null
+        ? t('aiThisRunCost').replace('{cost}', formatMoneyValue(ai.cost))
+        : t('aiThisRunCostUnknown')
       const aiLine = ai
         ? t('aiAuditRowLine')
           .replace('{risk}', aiRiskText)
           .replace('{count}', String(ai.findings ?? 0))
-          .replace('{cost}', aiCost)
+          .replace('{cost}', ` · ${aiCostText}`)
         : ''
       // Full explanation lives in ai.detail; `ai.summary` is the legacy
       // one-line fallback for records that predate the detail payload.
@@ -4019,7 +4062,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       // Only fields the Host actually sends show up; their absence is normal.
       const aiMetaParts = []
       if (aiTokens != null) aiMetaParts.push(t('aiAuditDetailTokens').replace('{tokens}', String(aiTokens)))
-      if (ai?.cost != null) aiMetaParts.push(`¥${Number(ai.cost).toFixed(4)}`)
+      if (ai?.cost != null) aiMetaParts.push(formatMoney(ai.cost))
       // Official/custom unit prices billed for this run (absent on old records).
       if (ai?.prices && typeof ai.prices === 'object') {
         const runOfficial = ai.prices.source !== 'custom'
@@ -4119,7 +4162,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           h('span', { className: 'dsh-vigil-audit-ai-meta' },
             t('aiAuditRowFindings')
               .replace('{count}', String(ai.findings ?? 0))
-              .replace('{cost}', aiCost)),
+              .replace('{cost}', aiCostText)),
           h('button', {
             type: 'button',
             className: 'dsh-vigil-link dsh-vigil-audit-ai-toggle',
@@ -4832,6 +4875,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 
       const aiEnabled = when !== 'never'
       const hasAuditTarget = typeof audit?.dir === 'string' && audit.dir !== ''
+      // The config stores bytes; the wizard edits KiB (262144 → 256) so the
+      // number stays readable. `aiMaxBytes` itself remains the byte value that
+      // `finish()` writes back, so no KiB number ever reaches the config.
+      const aiMaxKiB = Math.max(1, Math.round((Number(aiMaxBytes) || 262144) / 1024))
       const estimatedTokens = estimate ? (Number(estimate.inputTokens) || 0) + (Number(estimate.outputTokens) || 0) : 0
       const localCost = estimate && (Number(prices.input) > 0 || Number(prices.output) > 0)
         ? Math.round((((Number(estimate.inputTokens) || 0) / 1_000_000) * (Number(prices.input) || 0)
@@ -4927,6 +4974,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             values['aiAudit.offpeak.start'] = offpeak.start || '00:30'
             values['aiAudit.offpeak.end'] = offpeak.end || '08:30'
             values['aiAudit.maxFiles'] = Math.max(1, Math.round(Number(aiMaxFiles) || 80))
+            // Bytes on the wire: `aiMaxBytes` is never the KiB number shown above.
             values['aiAudit.maxBytes'] = Math.max(1024, Math.round(Number(aiMaxBytes) || 262144))
             values['aiAudit.configuredAt'] = new Date().toISOString()
             values['oobe.completedAt'] = new Date().toISOString()
@@ -5178,10 +5226,21 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                     priceField('price-output', 'labelAiAuditPriceOutput', prices.output, value => setPrices(previous => ({ ...previous, output: value }))),
                     h('p', { key: 'pricing-custom-note', className: 'dsh-vigil-meta' }, t('aiAuditPricingCustomOnly'))),
                 h('p', { key: 'pricing-mode-hint', className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line' }, t('hintAiAuditPricingMode')),
-                timeField('offpeak-start', 'labelAiAuditOffpeakStart', offpeak.start, value => setOffpeak(previous => ({ ...previous, start: value }))),
-                timeField('offpeak-end', 'labelAiAuditOffpeakEnd', offpeak.end, value => setOffpeak(previous => ({ ...previous, end: value }))),
+                // The manual window only matters in custom mode; official mode
+                // derives off-peak from the official peak schedule instead.
+                pricingMode === 'official'
+                  ? h('p', { key: 'offpeak-official-note', className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line' }, t('aiAuditOfficialOffpeakNote'))
+                  : h(React.Fragment, null,
+                    timeField('offpeak-start', 'labelAiAuditOffpeakStart', offpeak.start, value => setOffpeak(previous => ({ ...previous, start: value }))),
+                    timeField('offpeak-end', 'labelAiAuditOffpeakEnd', offpeak.end, value => setOffpeak(previous => ({ ...previous, end: value })))),
                 numberField('ai-max-files', 'labelAiAuditMaxFiles', aiMaxFiles, setAiMaxFiles, { step: 10 }),
-                numberField('ai-max-bytes', 'labelAiAuditMaxBytes', aiMaxBytes, setAiMaxBytes, { step: 1024, min: 1024 }))
+                numberField(
+                  'ai-max-bytes',
+                  'labelAiAuditMaxBytesUnit',
+                  aiMaxKiB,
+                  value => setAiMaxBytes(Math.max(1, Math.round(Number(value) || 1)) * 1024),
+                  { step: 1, min: 1 },
+                ))
               : null,
             // Always shown so a missing/failed estimate reads as "—", not blank.
             h('p', { className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line', role: 'status' }, estimateText),
@@ -5500,6 +5559,21 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const statusText = aiMessage
         ?? scanMessage
         ?? `${t('installLastCheck')}：${feed?.installScan?.lastCheckAt ? formatWhen(feed.installScan.lastCheckAt) : '—'}`
+      // Cumulative AI-audit spend ledger. Older feeds have no `spend`; treat
+      // that the same as "nothing spent yet" instead of hiding the row.
+      const spend = feed?.aiAudit?.spend && typeof feed.aiAudit.spend === 'object' ? feed.aiAudit.spend : null
+      const spendCount = Number(spend?.count) || 0
+      const spendTotal = Number(spend?.total) || 0
+      const lastCost = feed?.aiAudit?.last?.cost
+      const spendText = spendCount > 0
+        ? t('aiSpendSummary')
+          .replace('{total}', formatMoneyValue(spendTotal))
+          .replace('{count}', String(spendCount))
+          .replace('{last}', lastCost != null ? formatMoneyValue(lastCost) : '—')
+          // null last cost means "unknown": drop the symbol too, so it reads
+          // "· 本次 —" rather than "· 本次 ¥—".
+          .replace('¥—', '—')
+        : t('aiSpendNone')
       return h('section', { className: bare ? 'dsh-vigil-install-bare' : 'dsh-vigil-group' },
         bare ? null : h('h3', { className: 'dsh-vigil-group-title' }, t('installSettingsTitle')),
         bare ? null : h('p', { className: 'dsh-vigil-row-description' }, t('installSettingsHint')),
@@ -5520,6 +5594,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               }, aiBusy ? t('aiAuditRunning') : t('aiAuditAll'))),
             h('span', { className: 'dsh-vigil-install-manage-status', role: aiBusy ? 'status' : undefined }, statusText),
           ),
+          h('p', { className: 'dsh-vigil-meta dsh-vigil-install-spend' }, spendText),
           rows.length === 0
             ? h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('dockSummaryEmpty'))
             : h('ul', { className: 'dsh-vigil-install-list' }, rows.map(row => h(InstallAuditRow, {
@@ -5748,7 +5823,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const master = group.masterPath ? group.fields.find(field => field.path === group.masterPath) : null
       const masterOff = master ? getPath(draft, master.path) !== true : false
       const bodyDisabled = monitorDisabled || (master !== null && masterOff)
-      const detailFields = group.fields.filter(field => field !== master)
+      const detailFields = group.fields.filter(field => field !== master && fieldVisible(field, draft))
       const feed = actions.feedState?.data ?? {}
       const extras = () => {
         switch (group.titleKey) {
@@ -5804,8 +5879,17 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                   ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, actions.quarantineMessage)
                   : null),
             ]
-          case 'aiAuditSection':
-            return [h(AiAuditCardActions, { key: 'ai-audit-card', t, feedState: actions.feedState })]
+          case 'aiAuditSection': {
+            // Official pricing derives off-peak from the official schedule, so
+            // the manual window inputs are hidden and this note explains it.
+            const officialMode = getPath(draft, 'aiAudit.pricing.mode') !== 'custom'
+            return [
+              officialMode
+                ? h('p', { key: 'ai-audit-official-note', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('aiAuditOfficialOffpeakNote'))
+                : null,
+              h(AiAuditCardActions, { key: 'ai-audit-card', t, feedState: actions.feedState }),
+            ].filter(Boolean)
+          }
           case 'auditSection':
             return [
               h('div', { key: 'audit-actions', className: 'dsh-vigil-card-actions' },
@@ -5968,6 +6052,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       for (const group of GROUPS) {
         const section = t(group.titleKey)
         for (const field of group.fields) {
+          if (!fieldVisible(field, draft)) continue
           const text = `${section} ${t(field.labelKey)} ${field.hintKey ? t(field.hintKey) : ''} ${field.path}`.toLowerCase()
           if (text.includes(needle)) hits.push({ group, field })
         }
@@ -7083,6 +7168,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
    max-height keyframe is bounded well above the paged detail list. */
 @keyframes dsh-vigil-audit-expand { from { opacity: 0; transform: translateY(-4px); max-height: 0; } to { opacity: 1; transform: translateY(0); max-height: 1200px; } }
 .dsh-vigil-install-manage-status { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); margin-left: auto; text-align: right; }
+.dsh-vigil-install-spend { overflow-wrap: anywhere; }
 .dsh-vigil-header-action { height: 28px; padding: 0 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm, 6px); background: transparent; color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; cursor: pointer; }
 .dsh-vigil-header-action:hover { background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2)); }
 .dsh-vigil-header-action:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 1px; }

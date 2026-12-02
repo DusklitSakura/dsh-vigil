@@ -25,7 +25,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { basename, extname, join, posix, relative } from 'node:path'
 import { fingerprintDirectory } from './audit/fingerprint.js'
-import { estimateCostDetail, resolvePricing } from './pricing.js'
+import { estimateCostDetail, isPeakAt, resolvePricing } from './pricing.js'
 import { atomicWriteJson, nowIso, readJson, truncate } from './util.js'
 
 /** Authenticated browser fetch path for AI-audit actions. */
@@ -48,6 +48,10 @@ const MAX_SKIPPED_SOURCES = 20
 const MAX_RAW_SOURCE_BYTES = 4 * 1024 * 1024
 const MAX_FINDINGS = 40
 const RUN_TIMEOUT_MS = 120_000
+/** Persisted spend-ledger schema version (`<stateDir>/ai-audit/spend.json`). */
+const SPEND_SCHEMA = 1
+/** Upper bound on per-plugin rows exposed by `summary().spend` / `service.spend()`. */
+const SPEND_BY_PLUGIN_LIMIT = 50
 /**
  * Directories never traversed when collecting model sources. Build output
  * (`lib`, `dist`, `build`) is NOT skipped: the code that actually runs is what
@@ -56,13 +60,25 @@ const RUN_TIMEOUT_MS = 120_000
 export const AI_SOURCE_SKIPPED_DIRECTORIES = Object.freeze(['node_modules', '.git', '.svn'])
 
 /**
- * Whether a wall-clock time falls inside the configured low-price window.
- * Windows that cross midnight are supported (`start > end`).
+ * Whether a wall-clock time is billed at the low price.
+ *
+ * The rule follows the effective pricing mode:
+ *   - `official` (the default): the official Beijing peak schedule is the
+ *     authority, so off-peak is simply `!isPeakAt(now)` (weekday 09:00–12:00
+ *     and 14:00–18:00 are peak; nights, lunch break, weekends and PRC statutory
+ *     holidays are off-peak);
+ *   - `custom`: the configured `offpeak.start/end` window (windows crossing
+ *     midnight are supported, `start === end` means "always low price").
+ *
+ * For backward compatibility a call that supplies a window but no mode keeps
+ * the legacy pure-window (custom) behaviour.
  * @param {Date} now
- * @param {{ start?: string, end?: string }} [window]
+ * @param {{ start?: string, end?: string }} [window] custom-mode window
+ * @param {'official'|'custom'} [mode] effective pricing mode
  * @returns {boolean}
  */
-export function isOffpeak(now, window) {
+export function isOffpeak(now, window, mode = window ? 'custom' : 'official') {
+  if (mode !== 'custom') return !isPeakAt(now)
   const start = parseClock(window?.start) ?? parseClock('00:30')
   const end = parseClock(window?.end) ?? parseClock('08:30')
   const minutes = now.getHours() * 60 + now.getMinutes()
@@ -668,6 +684,34 @@ export function createAiAudit(options) {
     return resolvePricing(config, model ?? configuredModel(), at ?? new Date(), pricingSnapshotArgument())
   }
 
+  /**
+   * Model id shown/priced by the settings card: the configured model first,
+   * then the model of the last run, then '' (which resolves to the default
+   * Flash official series).
+   * @returns {string}
+   */
+  function summaryPricingModel() {
+    const configured = String(aiConfig()?.model ?? '')
+    if (configured !== '') return configured
+    const lastModel = state.last?.model?.model ?? state.lastRoute?.model
+    return typeof lastModel === 'string' ? lastModel : ''
+  }
+
+  /**
+   * Current effective price for the settings card.
+   *
+   * Always resolved for "now" from the configured mode instead of reusing the
+   * detail of the last run: a run may have been billed in `custom` mode (or at
+   * another peak/off-peak instant), and showing that stale record as the
+   * current price is how an official-mode card ended up displaying ¥0.
+   * `resolvePricing` guarantees a non-zero official price (unknown models fall
+   * back to the Flash series with `matched: false`).
+   * @returns {ReturnType<typeof resolvePricing>}
+   */
+  function currentPrices() {
+    return resolvePricing(config, summaryPricingModel(), new Date(), pricingSnapshotArgument())
+  }
+
   /** Model catalogue for the settings/OOBE pickers. */
   async function catalog() {
     const llm = getLlm()
@@ -894,6 +938,128 @@ export function createAiAudit(options) {
     }
   }
 
+  // --- Spend ledger (`<stateDir>/ai-audit/spend.json`) -----------------------
+
+  /** Ledger file; '' when no state directory is configured. */
+  function spendFile() {
+    const dir = resultDir()
+    return dir === '' ? '' : join(dir, 'spend.json')
+  }
+
+  /** Non-negative finite spend number; `null` for anything malformed. */
+  function spendAmount(value, integer = false) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
+    if (integer && !Number.isInteger(value)) return null
+    return value
+  }
+
+  /** Money rounded to six decimals, the same unit `estimateCostDetail` emits. */
+  function roundMoney(value) {
+    return Math.round(value * 1_000_000) / 1_000_000
+  }
+
+  /** Fresh zero ledger: no file yet, or a file whose totals were corrupt. */
+  function emptySpendState() {
+    return {
+      schema: SPEND_SCHEMA,
+      currency: 'CNY',
+      total: 0,
+      count: 0,
+      byPlugin: /** @type {Record<string, { total: number, count: number }>} */ ({}),
+      updatedAt: nowIso(),
+    }
+  }
+
+  /**
+   * Load the persisted ledger at service creation.
+   *
+   * A malformed file, or a negative/non-numeric `total`/`count`, resets the
+   * ledger to zero (never trust a partially corrupt money counter); individual
+   * invalid per-plugin rows are dropped. Never throws: the audit must work
+   * without a readable ledger.
+   * @returns {{ schema: number, currency: string, total: number, count: number, byPlugin: Record<string, { total: number, count: number }>, updatedAt: string }}
+   */
+  function loadSpendState() {
+    const file = spendFile()
+    if (file === '') return emptySpendState()
+    const raw = readJson(file)
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptySpendState()
+    const total = spendAmount(raw.total)
+    const count = spendAmount(raw.count, true)
+    if (total === null || count === null) return emptySpendState()
+    /** @type {Record<string, { total: number, count: number }>} */
+    const byPlugin = {}
+    if (raw.byPlugin && typeof raw.byPlugin === 'object' && !Array.isArray(raw.byPlugin)) {
+      for (const [name, bucket] of Object.entries(raw.byPlugin)) {
+        if (name === '') continue
+        const bucketTotal = spendAmount(bucket?.total)
+        const bucketCount = spendAmount(bucket?.count, true)
+        if (bucketTotal === null || bucketCount === null) continue
+        byPlugin[name] = { total: bucketTotal, count: bucketCount }
+      }
+    }
+    return {
+      schema: SPEND_SCHEMA,
+      currency: 'CNY',
+      total,
+      count,
+      byPlugin,
+      updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt !== '' ? raw.updatedAt : nowIso(),
+    }
+  }
+
+  const spendState = loadSpendState()
+
+  /**
+   * Bounded ledger view for `summary().spend` / `service.spend()`: the newest
+   * state in memory, with at most {@link SPEND_BY_PLUGIN_LIMIT} plugin rows
+   * (highest spend first, so a truncation drops the least interesting rows).
+   * @returns {{ total: number, count: number, currency: string, byPlugin: Record<string, { total: number, count: number }> }}
+   */
+  function spendView() {
+    const entries = Object.entries(spendState.byPlugin)
+      .sort((left, right) => right[1].total - left[1].total
+        || (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0))
+      .slice(0, SPEND_BY_PLUGIN_LIMIT)
+      .map(([name, bucket]) => [name, { total: bucket.total, count: bucket.count }])
+    return {
+      total: spendState.total,
+      count: spendState.count,
+      currency: spendState.currency,
+      byPlugin: Object.fromEntries(entries),
+    }
+  }
+
+  /**
+   * Add one successful run to the ledger and persist it atomically.
+   *
+   * A `null` cost (no price is known, e.g. custom mode with unfilled prices)
+   * still counts the run; `total` stays unchanged. Any IO failure is logged and
+   * swallowed: the paid run already succeeded and must not fail because the
+   * ledger could not be written.
+   * @param {string} pluginName
+   * @param {number|null} cost
+   */
+  function recordSpend(pluginName, cost) {
+    try {
+      const name = typeof pluginName === 'string' && pluginName.trim() !== '' ? pluginName.trim() : 'unknown'
+      const delta = typeof cost === 'number' && Number.isFinite(cost) && cost > 0 ? cost : 0
+      spendState.total = roundMoney(spendState.total + delta)
+      spendState.count += 1
+      const bucket = spendState.byPlugin[name] ?? { total: 0, count: 0 }
+      bucket.total = roundMoney(bucket.total + delta)
+      bucket.count += 1
+      spendState.byPlugin[name] = bucket
+      spendState.updatedAt = nowIso()
+      const file = spendFile()
+      if (file === '' || !atomicWriteJson(file, spendState)) {
+        logger?.warn?.('[dsh-vigil] AI 审计花费台账写入失败，本次审计结果不受影响')
+      }
+    } catch (error) {
+      logger?.warn?.(`[dsh-vigil] AI 审计花费台账更新失败：${String(error)}`)
+    }
+  }
+
   /**
    * Bounded, display-ready explanation of a model answer. The feed carries this
    * so the settings page can expand findings without another round trip; the
@@ -1038,6 +1204,9 @@ export function createAiAudit(options) {
         }
         const file = resultPath(plugin)
         if (file) atomicWriteJson(file, result)
+        // Successful run: accumulate the real cost (or just the count when the
+        // price is unknown). A ledger IO failure is logged, never thrown.
+        recordSpend(plugin.name, result.cost)
         state.status = 'done'
         state.last = result
         state.history.push({
@@ -1092,17 +1261,26 @@ export function createAiAudit(options) {
       offpeak: { start: String(aiConfig()?.offpeak?.start ?? '00:30'), end: String(aiConfig()?.offpeak?.end ?? '08:30') },
       route: { provider: String(aiConfig()?.provider ?? ''), model: configuredModel(), effort: String(aiConfig()?.effort ?? '') },
       /**
-       * Effective price detail. After a run this is the detail the run was
-       * billed with (including its peak flag); before any run it is resolved
-       * for "now" so the settings card can already show official/custom.
+       * Current effective price detail, always resolved for "now" with the
+       * current model and pricing mode. The price a run was actually billed
+       * with stays available at `last.prices`; it is deliberately not reused
+       * here, because a stale custom-mode record would make the official card
+       * show 0 (or the previous peak/off-peak instant).
        */
-      prices: last?.prices ?? pricingFor(configuredModel(), new Date()),
+      prices: currentPrices(),
       /**
        * Online price-table sync state: `source` is `remote` when a downloaded
        * table is in use, `bundled` when the built-in fallback is active.
        * `error` is shown by the settings card; it never fails an audit.
        */
       pricingSync: pricingSyncStatus(),
+      /**
+       * Cumulative AI-audit spend ledger: `{ total, count, currency, byPlugin }`.
+       * `total` is the money spent across every successful run (CNY), `count`
+       * counts successful runs (including runs whose cost was unknown), and
+       * `byPlugin` aggregates both per plugin name (at most 50 rows).
+       */
+      spend: spendView(),
       maxFiles: Number(aiConfig()?.maxFiles) || 80,
       maxBytes: Number(aiConfig()?.maxBytes) || 262144,
       status: state.status,
@@ -1127,12 +1305,28 @@ export function createAiAudit(options) {
     }
   }
 
+  /** Effective pricing mode: manual prices only when explicitly chosen. */
+  function pricingMode() {
+    return aiConfig()?.pricing?.mode === 'custom' ? 'custom' : 'official'
+  }
+
+  /**
+   * Off-peak under the effective pricing mode: the official Beijing schedule
+   * (low price whenever it is not peak) in official mode, the configured
+   * `offpeak.start/end` window in custom mode.
+   * @param {Date} [now]
+   * @returns {boolean}
+   */
+  function isOffpeakNow(now = new Date()) {
+    return isOffpeak(now, aiConfig()?.offpeak, pricingMode())
+  }
+
   /** Whether an automatic install-time run should happen now. */
   function shouldAutoRun(now = new Date()) {
     if (!enabled()) return { run: false, reason: 'disabled' }
     const when = aiConfig()?.when === 'always' ? 'always' : 'offpeak'
     if (when === 'always') return { run: true, reason: 'always' }
-    if (isOffpeak(now, aiConfig()?.offpeak)) return { run: true, reason: 'offpeak' }
+    if (isOffpeak(now, aiConfig()?.offpeak, pricingMode())) return { run: true, reason: 'offpeak' }
     return { run: false, reason: 'outside-window' }
   }
 
@@ -1145,5 +1339,21 @@ export function createAiAudit(options) {
     return deferred.splice(0, deferred.length)
   }
 
-  return { enabled, catalog, resolveRoute, estimate, run, readResult, summary, shouldAutoRun, defer, takeDeferred, isOffpeak, recent: (limit = 5) => state.history.slice(-limit) }
+  return {
+    enabled,
+    catalog,
+    resolveRoute,
+    estimate,
+    run,
+    readResult,
+    summary,
+    shouldAutoRun,
+    defer,
+    takeDeferred,
+    /** Mode-aware off-peak check (official schedule or custom window). */
+    isOffpeak: isOffpeakNow,
+    /** Current cumulative spend ledger, same shape as `summary().spend`. */
+    spend: spendView,
+    recent: (limit = 5) => state.history.slice(-limit),
+  }
 }

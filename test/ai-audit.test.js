@@ -21,11 +21,29 @@ import {
 import { createAiAuditRoute } from '../src/ai-audit-route.js'
 import { buildAuditFeed } from '../src/audit-feed.js'
 import { resolveConfig } from '../src/config.js'
+import { isPeakAt } from '../src/pricing.js'
 
 function tempDir() {
   const dir = join(tmpdir(), `dsh-vigil-ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
   mkdirSync(dir, { recursive: true })
   return dir
+}
+
+/** Minimal llm service that answers with one valid low-risk JSON audit. */
+function fakeAuditLlm(usage = { inputTokens: 1000, outputTokens: 500 }) {
+  return {
+    listProviders: async () => [{ id: 'p', name: 'P', models: [{ id: 'm' }] }],
+    listModels: async () => [{ id: 'm', name: 'M' }],
+    resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+    prepareCall: async route => ({
+      config: { provider: route.provider, model: route.model },
+      stream: async function* () {
+        yield { type: 'text-delta', text: JSON.stringify({ risk: 'low', summary: 'ok', findings: [], limitations: '' }) }
+        yield { type: 'usage', usage }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }),
+  }
 }
 
 test('ai audit: off-peak window and cost helpers', () => {
@@ -239,7 +257,7 @@ test('ai audit: auto-run decision, deferred queue and config defaults', () => {
   const state = tempDir()
   try {
     const service = createAiAudit({
-      config: { aiAudit: { enabled: true, when: 'offpeak', offpeak: { start: '00:30', end: '08:30' } }, locale: 'zh' },
+      config: { aiAudit: { enabled: true, when: 'offpeak', pricing: { mode: 'custom' }, offpeak: { start: '00:30', end: '08:30' } }, locale: 'zh' },
       paths: { stateDir: state, aiAuditDir: join(state, 'ai-audit') },
       getLlm: () => null,
       locale: 'zh',
@@ -395,6 +413,263 @@ test('ai audit: route exposes status/catalog/estimate/run', async () => {
     assert.equal(existsSync(join(state, 'ai-audit')), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('ai audit: spend ledger accumulates costs per plugin and reloads from disk', async () => {
+  const root = tempDir()
+  const state = tempDir()
+  try {
+    const dirA = join(root, 'plugin-a')
+    const dirB = join(root, 'plugin-b')
+    for (const [dir, name] of [[dirA, 'plugin-a'], [dirB, 'plugin-b']]) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+      writeFileSync(join(dir, 'index.js'), 'export const x = 1')
+    }
+    const config = { aiAudit: { enabled: true, when: 'always', provider: 'p', model: 'm', pricing: { mode: 'custom' }, prices: { input: 2, output: 8 }, maxFiles: 10, maxBytes: 100000 } }
+    const paths = { stateDir: state, aiAuditDir: join(state, 'ai-audit') }
+    const service = createAiAudit({ config, paths, getLlm: () => fakeAuditLlm(), locale: 'zh' })
+    assert.deepEqual(service.summary().spend, { total: 0, count: 0, currency: 'CNY', byPlugin: {} })
+
+    const first = await service.run({ dir: dirA })
+    assert.equal(first.cost, 0.006)
+    await service.run({ dir: dirA })
+    await service.run({ dir: dirB })
+    const spend = service.spend()
+    assert.equal(spend.currency, 'CNY')
+    assert.equal(spend.count, 3)
+    assert.equal(spend.total, 0.018)
+    assert.deepEqual(spend.byPlugin, {
+      'plugin-a': { total: 0.012, count: 2 },
+      'plugin-b': { total: 0.006, count: 1 },
+    })
+    assert.deepEqual(service.summary().spend, spend)
+
+    // The ledger is persisted atomically with the documented shape.
+    const ledgerFile = join(state, 'ai-audit', 'spend.json')
+    const raw = JSON.parse(readFileSync(ledgerFile, 'utf8'))
+    assert.equal(raw.schema, 1)
+    assert.equal(raw.currency, 'CNY')
+    assert.equal(raw.total, 0.018)
+    assert.equal(raw.count, 3)
+    assert.deepEqual(raw.byPlugin['plugin-a'], { total: 0.012, count: 2 })
+    assert.equal(new Date(raw.updatedAt).toISOString(), raw.updatedAt)
+
+    // A new service instance (plugin rebuild/restart) loads the ledger from disk.
+    const reloaded = createAiAudit({ config, paths, getLlm: () => null, locale: 'zh' })
+    assert.deepEqual(reloaded.spend(), spend)
+    assert.deepEqual(reloaded.summary().spend, spend)
+    // The audit feed carries the same summary snapshot to the page.
+    const feed = buildAuditFeed({ config: { mode: 'enforce', locale: 'zh' }, audit: { read: () => [] }, aiAudit: reloaded }, {}, { limit: 10 })
+    assert.equal(feed.aiAudit.spend.total, 0.018)
+    assert.equal(feed.aiAudit.spend.count, 3)
+    assert.equal(feed.aiAudit.spend.byPlugin['plugin-a'].count, 2)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('ai audit: spend counts null-cost runs, resets corrupt ledgers and caps byPlugin', async () => {
+  const root = tempDir()
+  const state = tempDir()
+  try {
+    const dir = join(root, 'plugin')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'free-plugin', version: '1.0.0' }))
+    writeFileSync(join(dir, 'index.js'), 'x')
+    const config = { aiAudit: { enabled: true, when: 'always', provider: 'p', model: 'm', pricing: { mode: 'custom' }, prices: { input: 0, output: 0 }, maxFiles: 5, maxBytes: 100000 } }
+    const paths = { stateDir: state, aiAuditDir: join(state, 'ai-audit') }
+    const service = createAiAudit({ config, paths, getLlm: () => fakeAuditLlm(), locale: 'zh' })
+    const result = await service.run({ dir })
+    assert.equal(result.cost, null, 'custom mode without prices yields no cost')
+    assert.deepEqual(service.spend(), {
+      total: 0,
+      count: 1,
+      currency: 'CNY',
+      byPlugin: { 'free-plugin': { total: 0, count: 1 } },
+    })
+    await service.run({ dir })
+    assert.equal(service.spend().total, 0, 'a null cost never changes the money total')
+    assert.equal(service.spend().count, 2, 'a null-cost run is still counted')
+
+    // Malformed ledgers reset to zero instead of trusting corrupt money data.
+    const ledgerFile = join(state, 'ai-audit', 'spend.json')
+    const corrupt = [
+      'not json',
+      JSON.stringify({ schema: 1, currency: 'CNY', total: -5, count: 3, byPlugin: {} }),
+      JSON.stringify({ schema: 1, currency: 'CNY', total: '1.5', count: 2, byPlugin: {} }),
+      JSON.stringify({ schema: 1, currency: 'CNY', total: 1, count: 2.5, byPlugin: {} }),
+    ]
+    for (const body of corrupt) {
+      writeFileSync(ledgerFile, body)
+      const reloaded = createAiAudit({ config, paths, getLlm: () => null, locale: 'zh' })
+      assert.deepEqual(reloaded.summary().spend, { total: 0, count: 0, currency: 'CNY', byPlugin: {} })
+    }
+
+    // byPlugin is capped at 50 rows in the summary/service view (disk keeps all).
+    const byPlugin = {}
+    for (let index = 0; index < 60; index += 1) {
+      byPlugin[`p${String(index).padStart(2, '0')}`] = { total: index, count: 1 }
+    }
+    writeFileSync(ledgerFile, JSON.stringify({
+      schema: 1,
+      currency: 'CNY',
+      total: 1770,
+      count: 60,
+      byPlugin,
+      updatedAt: new Date().toISOString(),
+    }))
+    const capped = createAiAudit({ config, paths, getLlm: () => null, locale: 'zh' })
+    assert.equal(capped.summary().spend.total, 1770)
+    assert.equal(capped.summary().spend.count, 60)
+    assert.equal(Object.keys(capped.summary().spend.byPlugin).length, 50)
+    assert.equal(capped.spend().byPlugin.p59.total, 59, 'the highest-spend rows survive the cap')
+    assert.equal(capped.spend().byPlugin.p00, undefined)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('ai audit: an unwritable spend ledger never fails a successful run', async () => {
+  const root = tempDir()
+  const state = tempDir()
+  try {
+    const dir = join(root, 'plugin')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'io-fail', version: '1.0.0' }))
+    writeFileSync(join(dir, 'index.js'), 'x')
+    // A regular file where the state directory should be makes the result and
+    // ledger writes fail; the paid run itself must still resolve.
+    writeFileSync(join(state, 'ai-audit'), 'occupied')
+    const config = { aiAudit: { enabled: true, when: 'always', provider: 'p', model: 'm', pricing: { mode: 'custom' }, prices: { input: 1, output: 2 }, maxFiles: 5, maxBytes: 100000 } }
+    const paths = { stateDir: state, aiAuditDir: join(state, 'ai-audit') }
+    const warnings = []
+    const service = createAiAudit({ config, paths, getLlm: () => fakeAuditLlm(), logger: { warn: message => warnings.push(message) }, locale: 'zh' })
+    const result = await service.run({ dir })
+    assert.equal(result.result.risk, 'low')
+    assert.equal(result.cost, 0.002)
+    assert.equal(service.spend().count, 1)
+    assert.equal(service.spend().total, 0.002, 'the in-memory ledger still tracks the run')
+    assert.ok(warnings.some(line => String(line).includes('花费台账')), 'the write failure is logged, never thrown')
+    // A restart cannot read the ledger, so it comes up at zero instead of crashing.
+    const reloaded = createAiAudit({ config, paths, getLlm: () => null, locale: 'zh' })
+    assert.equal(reloaded.summary().spend.count, 0)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('ai audit: official pricing mode follows the Beijing peak schedule; custom keeps the window', () => {
+  const state = tempDir()
+  try {
+    const paths = { stateDir: state, aiAuditDir: join(state, 'ai-audit') }
+    const official = createAiAudit({
+      config: { aiAudit: { enabled: true, when: 'offpeak', pricing: { mode: 'official' }, offpeak: { start: '00:30', end: '08:30' } } },
+      paths,
+      getLlm: () => null,
+      locale: 'zh',
+    })
+    // Beijing instants: Sat 10:00, Thu 10:00 (peak) and Thu 19:00 (off-peak).
+    const saturday10 = new Date('2026-03-07T02:00:00Z')
+    const thursday10 = new Date('2026-03-05T02:00:00Z')
+    const thursday19 = new Date('2026-03-05T11:00:00Z')
+    assert.equal(isOffpeak(saturday10, undefined, 'official'), true)
+    assert.equal(official.isOffpeak(saturday10), true)
+    assert.equal(official.shouldAutoRun(saturday10).run, true)
+    assert.equal(official.isOffpeak(thursday10), false)
+    assert.equal(official.shouldAutoRun(thursday10).run, false)
+    assert.equal(official.isOffpeak(thursday19), true)
+    assert.equal(official.shouldAutoRun(thursday19).run, true)
+    // A PRC statutory holiday is off-peak even at a weekday peak hour
+    // (2026-05-01 is a Friday inside the Labour Day holiday).
+    assert.equal(official.isOffpeak(new Date('2026-05-01T02:00:00Z')), true)
+
+    // Custom mode keeps using the configured window (local wall clock).
+    const custom = createAiAudit({
+      config: { aiAudit: { enabled: true, when: 'offpeak', pricing: { mode: 'custom' }, offpeak: { start: '00:30', end: '08:30' } } },
+      paths,
+      getLlm: () => null,
+      locale: 'zh',
+    })
+    assert.equal(custom.isOffpeak(new Date(2026, 2, 5, 2, 0)), true)
+    assert.equal(custom.isOffpeak(new Date(2026, 2, 5, 10, 0)), false)
+    assert.equal(custom.shouldAutoRun(new Date(2026, 2, 5, 2, 0)).run, true)
+    assert.equal(custom.shouldAutoRun(new Date(2026, 2, 5, 10, 0)).run, false)
+    // The legacy pure helper (window, no mode) keeps the custom-window behaviour.
+    assert.equal(isOffpeak(new Date(2026, 2, 5, 2, 0), { start: '00:30', end: '08:30' }), true)
+  } finally {
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test('ai audit: summary prices never show stale zero custom prices in official mode', async () => {
+  const root = tempDir()
+  const state = tempDir()
+  try {
+    const dir = join(root, 'plugin')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'price-demo', version: '1.0.0' }))
+    writeFileSync(join(dir, 'index.js'), 'x')
+    const config = { aiAudit: { enabled: true, when: 'always', provider: 'p', model: 'deepseek-v4-flash', pricing: { mode: 'custom' }, prices: { input: 0, output: 0 }, maxFiles: 5, maxBytes: 100000 } }
+    const paths = { stateDir: state, aiAuditDir: join(state, 'ai-audit') }
+    const service = createAiAudit({ config, paths, getLlm: () => fakeAuditLlm(), locale: 'zh' })
+
+    // Custom mode reports the configured numbers (0 = "not filled in").
+    const customPrices = service.summary().prices
+    assert.equal(customPrices.source, 'custom')
+    assert.equal(customPrices.input, 0)
+    assert.equal(customPrices.output, 0)
+    // A custom-mode run with unfilled prices stores a zero-price record.
+    const run = await service.run({ dir })
+    assert.equal(run.cost, null)
+    assert.equal(service.summary().last.prices.source, 'custom')
+    assert.equal(service.summary().last.prices.input, 0)
+
+    // Switching to official mode must resolve the official table, not reuse the
+    // stale custom run record (this is what made the card read ¥0/百万).
+    config.aiAudit.pricing.mode = 'official'
+    const peakBefore = isPeakAt(new Date())
+    const official = service.summary().prices
+    const peakAfter = isPeakAt(new Date())
+    assert.equal(official.source, 'official')
+    assert.equal(official.mode, 'official')
+    assert.equal(official.currency, 'CNY')
+    assert.equal(official.model, 'deepseek-v4-flash')
+    assert.equal(official.matched, true)
+    assert.ok(official.input > 0, 'the official input price is never zero')
+    assert.ok(official.output > 0, 'the official output price is never zero')
+    assert.ok(official.peak === peakBefore || official.peak === peakAfter, 'the peak flag follows the current Beijing instant')
+    assert.equal(service.summary().last.prices.source, 'custom', 'the billed run detail stays available at last.prices')
+
+    // A fresh official-mode service whose legacy custom prices are 0 still shows
+    // the official price; unknown models fall back to Flash with matched=false.
+    const fresh = createAiAudit({
+      config: { aiAudit: { enabled: true, pricing: { mode: 'official' }, prices: { input: 0, output: 0 }, model: 'deepseek-v4-pro' } },
+      paths,
+      getLlm: () => null,
+      locale: 'zh',
+    })
+    assert.ok(fresh.summary().prices.input > 0)
+    assert.ok(fresh.summary().prices.output > 0)
+    assert.equal(fresh.summary().prices.source, 'official')
+    const fallback = createAiAudit({
+      config: { aiAudit: { enabled: true, pricing: { mode: 'official' }, prices: { input: 0, output: 0 }, model: 'mystery-model' } },
+      paths,
+      getLlm: () => null,
+      locale: 'zh',
+    })
+    const fallbackPrices = fallback.summary().prices
+    assert.equal(fallbackPrices.source, 'official')
+    assert.equal(fallbackPrices.matched, false)
+    assert.ok(fallbackPrices.input > 0)
+    assert.match(fallbackPrices.note, /Flash/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
     rmSync(state, { recursive: true, force: true })
   }
 })
