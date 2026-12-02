@@ -94,6 +94,7 @@ https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.js
 | `aiAudit.offpeak.start` / `aiAudit.offpeak.end` | `'00:30'` / `'08:30'` | 低价时段（本地时间 HH:MM，支持跨午夜）。 |
 | `aiAudit.maxFiles` / `aiAudit.maxBytes` | `80` / `262144` | 单次扫描读取的文件数 / 字节数上限，超出会截断并在结果里声明。 |
 | `aiAudit.configuredAt` | `''` | 安装 OOBE 保存时间；空表示用户还没做过选择（OOBE 据此决定是否显示「不检查」为已选）。 |
+| `oobe.completedAt` | `''` | 安装 OOBE 完成/跳过时间；非空后安装弹窗不再显示向导（设置页仍可改全部项）。 |
 
 ### 3.1 内置保护根分级
 

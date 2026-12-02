@@ -477,6 +477,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       oobeNext: '下一步',
       oobeBack: '上一步',
       oobeFinish: '完成',
+      oobeSkip: '跳过（以后在设置里改）',
       oobeGroupThresholds: '删除防护',
       oobeGroupQuarantine: '隔离区',
       oobeGroupApproval: '提示与审批',
@@ -954,6 +955,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       oobeNext: 'Next',
       oobeBack: 'Back',
       oobeFinish: 'Finish',
+      oobeSkip: 'Skip (change later in Settings)',
       oobeGroupThresholds: 'Deletion guard',
       oobeGroupQuarantine: 'Quarantine',
       oobeGroupApproval: 'Prompts & approval',
@@ -4245,7 +4247,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
      * The two old flat blocks are gone; a single footer owns the step actions.
      */
     function InstallOobe(props) {
-      const { t, audit, configured, onMessage, onChanged } = props
+      const { t, audit, configured, onMessage, onChanged, onDone } = props
       const catalog = useAiAuditCatalog()
       const [step, setStep] = React.useState(1)
       const [ready, setReady] = React.useState(false)
@@ -4372,6 +4374,26 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         setStep(index)
       }
 
+      const skip = () => {
+        if (busy) return
+        setBusy(true)
+        void (async () => {
+          try {
+            // Remember the decision so the wizard is not shown again; the
+            // settings keep their current values.
+            await savePartialConfig(ctx, { 'oobe.completedAt': new Date().toISOString() })
+            await refreshFeed()
+            onDone?.()
+          } catch (error) {
+            const text = `${t('aiAuditSaveFailed')}：${error instanceof Error ? error.message : String(error)}`
+            setMessage(text)
+            onMessage?.(text)
+          } finally {
+            setBusy(false)
+          }
+        })()
+      }
+
       const finish = () => {
         if (busy || !ready) return
         setBusy(true)
@@ -4401,6 +4423,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             values['aiAudit.maxFiles'] = Math.max(1, Math.round(Number(aiMaxFiles) || 80))
             values['aiAudit.maxBytes'] = Math.max(1024, Math.round(Number(aiMaxBytes) || 262144))
             values['aiAudit.configuredAt'] = new Date().toISOString()
+            values['oobe.completedAt'] = new Date().toISOString()
             await savePartialConfig(ctx, values)
             await refreshFeed()
             onChanged?.()
@@ -4423,6 +4446,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             } else {
               setMessage(t('oobeSaved'))
             }
+            onDone?.()
           } catch (error) {
             const text = `${t('aiAuditSaveFailed')}：${error instanceof Error ? error.message : String(error)}`
             setMessage(text)
@@ -4666,6 +4690,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         h('div', { className: 'dsh-vigil-oobe-footer' },
           h('span', { className: 'dsh-vigil-oobe-status', role: 'status' }, message ?? ''),
           h('div', { className: 'dsh-vigil-oobe-actions' },
+            h('button', { type: 'button', className: 'dsh-vigil-link', disabled: busy, onClick: skip }, t('oobeSkip')),
             step === 2
               ? h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy, onClick: () => goStep(1) }, t('oobeBack'))
               : null,
@@ -4683,6 +4708,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const t = props.__t
       const { data } = useFeed()
       const [alerts, setAlerts] = React.useState([])
+      const [oobeDismissed, setOobeDismissed] = React.useState(false)
       const [busy, setBusy] = React.useState(false)
       const [message, setMessage] = React.useState(null)
       const seenRef = React.useRef(null)
@@ -4775,13 +4801,16 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               h('path', { d: 'M4 4 12 12 M12 4 4 12', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))),
         ),
         h('div', { className: 'dsh-vigil-modal-body dsh-vigil-modal-body-fill dsh-vigil-install-modal-body' },
-          h(InstallOobe, {
-            t,
-            audit: alerts[alerts.length - 1],
-            configured: data?.aiAudit,
-            onMessage: setMessage,
-            onChanged: () => { void refreshFeed() },
-          }),
+          !oobeDismissed && data?.oobeDone !== true
+            ? h(InstallOobe, {
+              t,
+              audit: alerts[alerts.length - 1],
+              configured: data?.aiAudit,
+              onMessage: setMessage,
+              onChanged: () => { void refreshFeed() },
+              onDone: () => { setOobeDismissed(true); void refreshFeed() },
+            })
+            : null,
           h('div', { className: 'dsh-vigil-install-section' },
             h('div', { className: 'dsh-vigil-install-section-head' },
               h('span', { className: 'dsh-vigil-install-section-title' },

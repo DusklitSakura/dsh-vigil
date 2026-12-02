@@ -119,6 +119,8 @@ export function buildAuditFeed(runtime, deps, options = {}) {
     /** Host locale hint for reasons that are still generated in Chinese. */
     locale: typeof runtime?.config?.locale === 'string' ? runtime.config.locale : 'auto',
     killSwitch: deps?.isDisabled?.() === true,
+    /** Whether the install OOBE was completed/skipped; the modal hides it then. */
+    oobeDone: String(runtime?.config?.oobe?.completedAt ?? '') !== '',
     killSwitchPath: typeof runtime?.config?.killSwitch?.path === 'string' ? runtime.config.killSwitch.path : '',
     killSwitchEnvVar: typeof runtime?.config?.killSwitch?.envVar === 'string' && runtime.config.killSwitch.envVar !== ''
       ? runtime.config.killSwitch.envVar

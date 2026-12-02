@@ -219,6 +219,10 @@ export const DEFAULT_CONFIG = Object.freeze({
   },
   /** Decision for calls that would delete/move the plugin or its state. */
   selfProtection: 'deny',
+  /** Install OOBE: shown only while `completedAt` is empty. */
+  oobe: {
+    completedAt: '',
+  },
   /** AI dynamic audit: one opt-in, paid model call per plugin scan. */
   aiAudit: {
     enabled: false,

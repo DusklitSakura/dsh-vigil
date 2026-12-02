@@ -200,6 +200,9 @@ function buildSchema(schema) {
       enabled: flag(true).volatile(),
     }),
     scan: scan(),
+    oobe: schema.object({
+      completedAt: text('').volatile().description('安装向导完成时间；空表示尚未完成，下次安装时再次显示'),
+    }),
     aiAudit: aiAudit(),
     rules: schema.object({
       dir: text('').volatile().description('外部规则包目录（YAML）；留空使用 <DSH_HOME>/vigil/rules'),

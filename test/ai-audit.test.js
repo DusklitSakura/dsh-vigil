@@ -140,6 +140,7 @@ test('ai audit: auto-run decision, deferred queue and config defaults', () => {
   assert.equal(config.aiAudit.enabled, false)
   assert.equal(config.aiAudit.when, 'offpeak')
   assert.ok(warnings.some(warning => String(warning).includes('aiAudit.when')))
+  assert.equal(config.oobe.completedAt, '')
   assert.match(config.paths.aiAuditDir.replace(/\\/g, '/'), /vigil\/ai-audit$/)
 })
 
