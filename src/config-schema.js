@@ -165,9 +165,16 @@ function buildSchema(schema) {
     provider: text('').volatile(),
     model: text('').volatile(),
     effort: text('').volatile(),
+    pricing: schema.object({
+      mode: text('official').volatile().description('official 使用 DeepSeek 官方价目表并按北京时间自动选择峰谷价；custom 使用下方自定义单价'),
+      sync: flag(true).volatile().description('在线同步官方价目表（抓取官方文档 Markdown；失败回退内置价目表）'),
+      syncIntervalHours: count(24).volatile().description('在线价目表缓存有效期（小时）'),
+      holidaySync: flag(true).volatile().description('在线同步中国法定节假日（chinese-days 年度 JSON；失败回退内置 2026 年表）'),
+      holidayIntervalHours: count(168).volatile().description('在线法定节假日缓存有效期（小时）'),
+    }),
     prices: schema.object({
-      input: count(0).volatile().description('输入价格（每 100 万 token，0 = 不显示金额）'),
-      output: count(0).volatile().description('输出价格（每 100 万 token）'),
+      input: count(0).volatile().description('自定义输入单价（元/百万 token，仅 custom 模式，0 = 未填）'),
+      output: count(0).volatile().description('自定义输出单价（元/百万 token，仅 custom 模式，0 = 未填）'),
     }),
     offpeak: schema.object({
       start: text('00:30').volatile().description('低价时段开始（本地时间 HH:MM）'),
@@ -176,6 +183,13 @@ function buildSchema(schema) {
     maxFiles: count(80).volatile().description('单次扫描最多读取的文件数'),
     maxBytes: count(262144).volatile().description('单次扫描最多读取的字节数'),
     configuredAt: text('').volatile().description('安装 OOBE 保存时间；空表示用户还没做过选择'),
+  })
+
+  /** Tamper-evident install-audit cache; content-bound so an unchanged package is not re-scanned. */
+  const installAudit = () => schema.object({
+    cacheEnabled: flag(true).volatile().description('复用通过签名校验且内容指纹一致的安装审计结果（跳过重复静态扫描）'),
+    cacheMaxFiles: count(4000).volatile().description('内容指纹最多纳入的文件数'),
+    cacheMaxBytes: count(67108864).volatile().description('内容指纹最多纳入的字节数'),
   })
 
   return schema.object({
@@ -204,6 +218,7 @@ function buildSchema(schema) {
       completedAt: text('').volatile().description('安装向导完成时间；空表示尚未完成，下次安装时再次显示'),
     }),
     aiAudit: aiAudit(),
+    installAudit: installAudit(),
     rules: schema.object({
       dir: text('').volatile().description('外部规则包目录（YAML）；留空使用 <DSH_HOME>/vigil/rules'),
       source: text('https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.json').volatile().description('规则库更新清单 URL（HTTPS JSON）；设置页可选 GitHub / jsDelivr / 关闭 / 自定义；空字符串表示关闭远程检测'),

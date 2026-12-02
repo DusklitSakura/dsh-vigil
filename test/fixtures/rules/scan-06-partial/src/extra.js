@@ -1,0 +1,1 @@
+// non-entry file kept above the tiny scanOptions.maxFileBytes so coverage stays partial

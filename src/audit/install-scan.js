@@ -48,7 +48,16 @@ export function resolveLocalInstallTarget(args, options = {}) {
 /**
  * @param {any} report report from `scanPluginDirectory()`
  * @param {{ target?: string, dir?: string }} [meta]
- * @returns {{ target: string, dir: string, blockers: number, review: number, notice: number, ruleIds: string[], top: Array<object>, text: string }}
+ * @returns {{
+ *   target: string, dir: string, blockers: number, review: number, notice: number,
+ *   ruleIds: string[], top: Array<object>, total: number, truncated: boolean,
+ *   filesScanned: number, filesSkipped: number, bytesSkipped: number,
+ *   scanTruncated: boolean, unauditedEntry: boolean, nonTextFiles: number,
+ *   oversized: string[], ignoredDirectories: string[], incomplete: boolean,
+ *   coverageNote: string|null, oversizedNote: string|null,
+ *   coverage: { filesScanned: number, oversized: string[], oversizedBytes: number, skipped: number, truncated: boolean, ignoredDirectories: string[], unauditedEntry: boolean },
+ *   reasons: string[], blockerReasons: string[], text: string,
+ * }}
  */
 export function summarizeInstallScan(report, meta = {}) {
   const findings = Array.isArray(report?.findings) ? report.findings : []
@@ -94,15 +103,29 @@ export function summarizeInstallScan(report, meta = {}) {
   // Coverage is part of the verdict: "0 blockers" only means something when the
   // scan actually read the files. A padded package must not be able to turn a
   // skipped file into a clean result.
+  const filesScanned = Number(report?.filesScanned) || 0
   const filesSkipped = Number(report?.limits?.filesSkipped) || 0
   const bytesSkipped = Number(report?.limits?.bytesSkipped) || 0
   const scanTruncated = report?.limits?.truncated === true
   const unauditedEntry = report?.limits?.unauditedEntry === true
   const nonTextFiles = Number(report?.limits?.nonTextFiles) || 0
+  /** Files skipped because they exceeded the per-file ceiling (bounded by scan). */
+  const oversized = Array.isArray(report?.limits?.oversized)
+    ? report.limits.oversized.filter(item => typeof item === 'string').slice(0, 20)
+    : []
+  const ignoredDirectories = Array.isArray(report?.limits?.ignoredDirectories)
+    ? report.limits.ignoredDirectories.filter(item => typeof item === 'string').slice(0, 20)
+    : []
   const incomplete = scanTruncated || filesSkipped > 0 || bytesSkipped > 0 || unauditedEntry
   const coverageNote = incomplete
     ? `扫描未覆盖全部内容（跳过 ${filesSkipped} 个文件 / ${bytesSkipped} 字节${scanTruncated ? '，结果被截断' : ''}${unauditedEntry ? '；入口位于未扫描的构建目录' : ''}）`
     : null
+  // Naming the oversized files keeps "not scanned because oversized" distinct
+  // from "scanned and clean"; the AI prompt and the install notice reuse it.
+  const oversizedNote = oversized.length > 0
+    ? `超限未读取：${oversized.slice(0, 5).join('、')}${oversized.length > 5 ? ` 等 ${oversized.length} 个文件` : ''}`
+    : null
+  const notes = [coverageNote, oversizedNote].filter(Boolean)
   return {
     target: String(meta.target ?? ''),
     dir: String(meta.dir ?? ''),
@@ -113,15 +136,30 @@ export function summarizeInstallScan(report, meta = {}) {
     top,
     total: findings.length,
     truncated: sampled.length < findings.length,
+    filesScanned,
     filesSkipped,
     bytesSkipped,
     scanTruncated,
     unauditedEntry,
     nonTextFiles,
+    oversized,
+    ignoredDirectories,
     incomplete,
     coverageNote,
+    oversizedNote,
+    /** Structured coverage for the AI prompt / settings UI (no re-parsing text). */
+    coverage: {
+      filesScanned,
+      oversized,
+      /** Bytes skipped by the size ceiling; lets the UI show "≈ N KB unread". */
+      oversizedBytes: bytesSkipped,
+      skipped: filesSkipped,
+      truncated: scanTruncated,
+      ignoredDirectories,
+      unauditedEntry,
+    },
     reasons,
     blockerReasons,
-    text: `安装前静态审计：${blockers} 个高危，${review} 个可疑，${notice} 个提示${coverageNote ? `；${coverageNote}` : ''}`,
+    text: `安装前静态审计：${blockers} 个高危，${review} 个可疑，${notice} 个提示${notes.length > 0 ? `；${notes.join('；')}` : ''}`,
   }
 }

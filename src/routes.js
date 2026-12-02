@@ -56,6 +56,7 @@ export function createRouteRegistry(options = {}) {
    *   rebuild: (reason: string) => Promise<void>,
    *   getRulesUpdateState: () => any,
    *   runRulesUpdate: (mode: 'check'|'update') => Promise<any>,
+   *   refreshPricingSync?: () => Promise<any>,
    * }} deps
    * @returns {Array<() => void>|undefined}
    */
@@ -128,7 +129,11 @@ export function createRouteRegistry(options = {}) {
         logger: options.logger,
       }), '规则库更新路由'),
       registerRoute(createAlertWindowRoute(), '审批提醒路由'),
-      registerRoute(createAiAuditRoute({ getAiAudit: () => deps.getRuntime()?.aiAudit }), 'AI 审计路由'),
+      registerRoute(createAiAuditRoute({
+        getAiAudit: () => deps.getRuntime()?.aiAudit,
+        /** Manual `pricing-sync` action: force one online price-table refresh. */
+        refreshPricingSync: deps.refreshPricingSync,
+      }), 'AI 审计路由'),
     ]
   }
 

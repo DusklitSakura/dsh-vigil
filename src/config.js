@@ -231,13 +231,39 @@ export const DEFAULT_CONFIG = Object.freeze({
     provider: '',
     model: '',
     effort: '',
-    /** Prices per 1M tokens; 0 disables the money estimate. */
+    /**
+     * Price source: 'official' uses the DeepSeek CNY table (online-synced from
+     * the official docs when possible, otherwise the built-in copy), resolved
+     * against the current Beijing time; 'custom' uses `prices` below.
+     * `sync` enables the online price refresh; `syncIntervalHours` is its cache
+     * TTL. `holidaySync` enables the online PRC holiday-calendar refresh (falling
+     * back to the built-in 2026 table) and `holidayIntervalHours` is its TTL.
+     */
+    pricing: {
+      mode: 'official',
+      sync: true,
+      syncIntervalHours: 24,
+      holidaySync: true,
+      holidayIntervalHours: 168,
+    },
+    /** Custom prices per 1M tokens (only read in 'custom' mode); 0 = not filled. */
     prices: { input: 0, output: 0 },
     offpeak: { start: '00:30', end: '08:30' },
     /** Set by the install OOBE; empty means the user never chose. */
     configuredAt: '',
     maxFiles: 80,
     maxBytes: 262144,
+  },
+  /**
+   * Install-audit result cache: a fingerprinted, HMAC-signed verdict so an
+   * unchanged package is not re-scanned on every watcher pass. Content changes
+   * (or any signature tamper) fall back to a fresh scan.
+   */
+  installAudit: {
+    cacheEnabled: true,
+    /** Bounds for one directory content fingerprint. */
+    cacheMaxFiles: 4000,
+    cacheMaxBytes: 67108864,
   },
   /** Conversation-facing notices shown inside the Chat composer area. */
   notify: {
@@ -345,6 +371,35 @@ export function resolveConfig(raw) {
   }
   if (!isPlainObject(config.aiAudit.prices)) {
     config.aiAudit.prices = cloneDefault(DEFAULT_CONFIG.aiAudit.prices)
+  }
+  if (!isPlainObject(config.aiAudit.pricing)) {
+    config.aiAudit.pricing = cloneDefault(DEFAULT_CONFIG.aiAudit.pricing)
+  }
+  if (config.aiAudit.pricing.mode !== 'official' && config.aiAudit.pricing.mode !== 'custom') {
+    warnings.push('aiAudit.pricing.mode 必须是 official 或 custom；已回退到 official')
+    config.aiAudit.pricing.mode = DEFAULT_CONFIG.aiAudit.pricing.mode
+  }
+  if (typeof config.aiAudit.pricing.sync !== 'boolean') {
+    warnings.push('aiAudit.pricing.sync 必须是布尔值；已回退到 true')
+    config.aiAudit.pricing.sync = DEFAULT_CONFIG.aiAudit.pricing.sync
+  }
+  const syncIntervalHours = Number(config.aiAudit.pricing.syncIntervalHours)
+  if (!Number.isFinite(syncIntervalHours) || syncIntervalHours <= 0) {
+    warnings.push('aiAudit.pricing.syncIntervalHours 必须是正数；已回退到 24')
+    config.aiAudit.pricing.syncIntervalHours = DEFAULT_CONFIG.aiAudit.pricing.syncIntervalHours
+  } else {
+    config.aiAudit.pricing.syncIntervalHours = syncIntervalHours
+  }
+  if (typeof config.aiAudit.pricing.holidaySync !== 'boolean') {
+    warnings.push('aiAudit.pricing.holidaySync 必须是布尔值；已回退到 true')
+    config.aiAudit.pricing.holidaySync = DEFAULT_CONFIG.aiAudit.pricing.holidaySync
+  }
+  const holidayIntervalHours = Number(config.aiAudit.pricing.holidayIntervalHours)
+  if (!Number.isFinite(holidayIntervalHours) || holidayIntervalHours <= 0) {
+    warnings.push('aiAudit.pricing.holidayIntervalHours 必须是正数；已回退到 168')
+    config.aiAudit.pricing.holidayIntervalHours = DEFAULT_CONFIG.aiAudit.pricing.holidayIntervalHours
+  } else {
+    config.aiAudit.pricing.holidayIntervalHours = holidayIntervalHours
   }
   if (!isPlainObject(config.aiAudit.offpeak)) {
     config.aiAudit.offpeak = cloneDefault(DEFAULT_CONFIG.aiAudit.offpeak)
@@ -463,6 +518,8 @@ function validateIntegers(config, warnings) {
     [config.rules, 'updateIntervalMs', 60000, DEFAULT_CONFIG.rules.updateIntervalMs],
     [config.notify, 'approvalTimeoutMs', 5000, DEFAULT_CONFIG.notify.approvalTimeoutMs],
     [config.sage, 'timeoutMs', 10, DEFAULT_CONFIG.sage.timeoutMs],
+    [config.installAudit, 'cacheMaxFiles', 1, DEFAULT_CONFIG.installAudit.cacheMaxFiles],
+    [config.installAudit, 'cacheMaxBytes', 1024, DEFAULT_CONFIG.installAudit.cacheMaxBytes],
   ]
   for (const [holder, field, minimum, fallback] of fields) {
     const value = holder[field]
@@ -487,6 +544,7 @@ function validateIntegers(config, warnings) {
     [config.auditLog.anchor.enabled, 'auditLog.anchor.enabled'],
     [config.scan.ast.enabled, 'scan.ast.enabled'],
     [config.rules.autoUpdate, 'rules.autoUpdate'],
+    [config.installAudit.cacheEnabled, 'installAudit.cacheEnabled'],
   ]) {
     if (typeof value !== 'boolean') warnings.push(`${label} 必须是布尔值；已按 truthy 处理`)
   }
@@ -556,7 +614,7 @@ function validateStringArrays(config, warnings) {
 /**
  * Derive absolute state paths from the resolved configuration.
  * @param {any} config
- * @returns {{ dshHome: string, stateDir: string, quarantineDir: string, auditDir: string, integrityDir: string, baselineFile: string, canaryFile: string, killSwitchFile: string }}
+ * @returns {{ dshHome: string, stateDir: string, quarantineDir: string, auditDir: string, aiAuditDir: string, auditCacheDir: string, integrityDir: string, baselineFile: string, canaryFile: string, killSwitchFile: string, pricingSnapshotFile: string, holidaySnapshotFile: string }}
  */
 export function derivePaths(config) {
   const dshHome = getDshHome()
@@ -566,11 +624,17 @@ export function derivePaths(config) {
     stateDir,
     quarantineDir: config?.quarantine?.dir ? resolvePath(config.quarantine.dir, dshHome) : join(stateDir, 'quarantine'),
     auditDir: config?.auditLog?.dir ? resolvePath(config.auditLog.dir, dshHome) : join(stateDir, 'log'),
-  aiAuditDir: join(stateDir, 'ai-audit'),
+    aiAuditDir: join(stateDir, 'ai-audit'),
+    /** Tamper-evident install-audit cache (HMAC key lives at `<dir>/.secret`). */
+    auditCacheDir: join(stateDir, 'audit-cache'),
     integrityDir: join(stateDir, 'integrity'),
     baselineFile: join(stateDir, 'integrity', 'baseline.json'),
     canaryFile: join(stateDir, 'integrity', 'canary.txt'),
     killSwitchFile: config?.killSwitch?.path ? resolvePath(config.killSwitch.path, dshHome) : join(stateDir, 'DISABLED'),
+    /** Cached online DeepSeek price table (see `./pricing-sync.js`). */
+    pricingSnapshotFile: join(stateDir, 'pricing-snapshot.json'),
+    /** Cached online PRC holiday calendar (see `./holiday-sync.js`). */
+    holidaySnapshotFile: join(stateDir, 'holiday-snapshot.json'),
   }
 }
 

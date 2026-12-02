@@ -30,6 +30,99 @@ export const AUDIT_FEED_PATH = '/api/dsh-vigil/audit'
 const installedCache = new WeakMap()
 /** Stable `generatedAt` while the feed content is unchanged (enables 204s). */
 const feedCache = new WeakMap()
+/** Keep the expanded AI findings bounded, matching the persisted result. */
+const MAX_AI_DETAIL_FINDINGS = 40
+
+/**
+ * Bounded finding list for the expandable AI explanation.
+ * @param {unknown} findings
+ * @returns {Array<object>}
+ */
+function aiDetailFindings(findings) {
+  if (!Array.isArray(findings)) return []
+  return findings.slice(0, MAX_AI_DETAIL_FINDINGS).map(finding => ({
+    severity: typeof finding?.severity === 'string' ? finding.severity : 'notice',
+    title: typeof finding?.title === 'string' ? finding.title : '',
+    file: typeof finding?.file === 'string' ? finding.file : '',
+    line: Number.isInteger(finding?.line) ? finding.line : null,
+    why: typeof finding?.why === 'string' ? finding.why : '',
+    evidence: typeof finding?.evidence === 'string' ? finding.evidence : '',
+  }))
+}
+
+/**
+ * Bounded price detail for the feed: enough for the UI to label
+ * official/custom and peak/off-peak without re-implementing the rule.
+ * `snapshot` says whether the number came from the online-synced table
+ * (`remote`) or the bundled fallback (`bundled`), plus its provenance.
+ * @param {unknown} prices
+ * @returns {{ source: 'official'|'custom', peak: boolean, currency: string, input: number, output: number, hit: number|null, note: string|null, snapshot: { source: 'remote'|'bundled', fetchedAt: string|null, url: string|null }|null }|null}
+ */
+function aiPrices(prices) {
+  if (!prices || typeof prices !== 'object') return null
+  const number = value => (Number.isFinite(Number(value)) ? Number(value) : 0)
+  const snapshot = prices.snapshot && typeof prices.snapshot === 'object'
+    ? {
+      source: prices.snapshot.source === 'remote' ? 'remote' : 'bundled',
+      fetchedAt: typeof prices.snapshot.fetchedAt === 'string' ? prices.snapshot.fetchedAt : null,
+      url: typeof prices.snapshot.url === 'string' ? prices.snapshot.url : null,
+    }
+    : null
+  return {
+    source: prices.source === 'custom' ? 'custom' : 'official',
+    peak: prices.peak === true,
+    currency: typeof prices.currency === 'string' && prices.currency !== '' ? prices.currency : 'CNY',
+    input: number(prices.input),
+    output: number(prices.output),
+    hit: prices.hit === null || prices.hit === undefined ? null : number(prices.hit),
+    note: typeof prices.note === 'string' && prices.note !== '' ? prices.note : null,
+    snapshot,
+  }
+}
+
+/**
+ * Merge one install audit row with its AI result.
+ *
+ * `findings` stays the legacy *count* the page already renders; `detail` adds
+ * the full explanation (bounded to 40 findings) for the expandable drawer. The
+ * source is either the live `aiAudit.summary().recent` record or the complete
+ * AI answer a cache-hit audit entry carries.
+ * @param {any} entry install audit row
+ * @param {any} aiRecord lightweight AI history record (may be undefined)
+ * @returns {object|null}
+ */
+function aiView(entry, aiRecord) {
+  const cachedAi = entry?.ai && typeof entry.ai === 'object' ? entry.ai : null
+  if (!aiRecord && !cachedAi) return null
+  const source = aiRecord ?? cachedAi
+  const detailSource = aiRecord?.detail && typeof aiRecord.detail === 'object' ? aiRecord.detail : cachedAi
+  const detail = detailSource
+    ? {
+      risk: typeof detailSource.risk === 'string' ? detailSource.risk : 'low',
+      summary: typeof detailSource.summary === 'string' ? detailSource.summary : '',
+      findings: aiDetailFindings(detailSource.findings),
+      limitations: typeof detailSource.limitations === 'string' ? detailSource.limitations : '',
+    }
+    : null
+  return {
+    risk: typeof source.risk === 'string' ? source.risk : 'low',
+    summary: typeof source.summary === 'string' ? source.summary : '',
+    // Legacy contract: a count, not the array (the page renders "N 条").
+    findings: Array.isArray(source.findings) ? source.findings.length : Number(source.findings) || 0,
+    cost: Number.isFinite(source.cost) ? source.cost : null,
+    tokens: source.tokens && typeof source.tokens === 'object' ? source.tokens : null,
+    /** Official/custom price detail with the peak flag at billing time. */
+    prices: aiPrices(source.prices),
+    model: typeof source.model === 'string'
+      ? source.model
+      : source.model && typeof source.model === 'object'
+        ? { provider: source.model.provider ?? null, model: source.model.model ?? null, effort: source.model.effort ?? null }
+        : null,
+    at: typeof source.at === 'string' ? source.at : null,
+    detail,
+    fingerprint: source.fingerprint ?? entry.fingerprint ?? null,
+  }
+}
 
 /**
  * @param {any} watcher
@@ -167,6 +260,13 @@ export function buildAuditFeed(runtime, deps, options = {}) {
       rules: Number(sage.rules) || 0,
       describe: typeof runtime?.sage?.describe === 'function' ? runtime.sage.describe() : '',
     },
+    /**
+     * Full AI-audit summary, including the online price-table state
+     * (`aiAudit.pricingSync`) and the online holiday-calendar state
+     * (`aiAudit.holidaySync`), so the page can label remote vs bundled pricing
+     * without a second request. Both are advisory; a sync failure never blocks
+     * an audit.
+     */
     aiAudit: aiSummary,
     quarantine: quarantineView(runtime?.quarantine),
     installAudits: (() => {
@@ -175,9 +275,17 @@ export function buildAuditFeed(runtime, deps, options = {}) {
         const entries = Array.isArray(list) ? list : []
         const recent = Array.isArray(aiSummary?.recent) ? aiSummary.recent : []
         return entries.map(entry => {
-          const ai = recent.find(item => item?.plugin?.name === entry?.name
+          const aiRecord = recent.find(item => item?.plugin?.name === entry?.name
             && String(item?.plugin?.version ?? '') === String(entry?.version ?? ''))
-          return ai ? { ...entry, ai } : entry
+          const ai = aiView(entry, aiRecord)
+          return {
+            ...entry,
+            /** Content fingerprint of the audited directory (null when unavailable). */
+            fingerprint: entry?.fingerprint ?? null,
+            /** True when the static verdict came from the tamper-evident cache. */
+            cacheHit: entry?.cacheHit === true,
+            ...(ai ? { ai } : {}),
+          }
         })
       } catch {
         return []

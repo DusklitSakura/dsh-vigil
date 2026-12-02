@@ -85,6 +85,7 @@ test('clean plugin produces zero findings and a full report shape', async () => 
     ignoredDirectories: [],
     unauditedEntry: false,
     nonTextFiles: 0,
+    oversized: [],
   });
   assert.equal(report.summary.byCategory.credential, 0);
   assert.equal(report.summary.byCategory['dsh-attack'], 0);
@@ -691,13 +692,42 @@ test('card redacts secret-looking evidence but JSON keeps raw evidence', async (
   assert.match(card, /AKIA\*\*\*/);
 });
 
-test('maxFileBytes limit skips oversized files and reports the blind spot', async () => {
-  const report = await scanPluginDirectory(fixture('clean'), { maxFileBytes: 10 });
-  // The manifest is read outside the per-file cap on purpose; the patch (and any
-  // other oversized file) is still reported as a blind spot.
-  assert.equal(report.filesScanned, 1);
-  assert.ok(report.limits.filesSkipped > 0);
-  assert.ok(findingByRule(report, 'VG-SCAN-03'), 'expected an info finding for skipped files');
+test('maxFileBytes limit skips oversized non-entry files and reports the blind spot', async () => {
+  const root = tempDir('vigil-oversized-')
+  try {
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'oversized', version: '1.0.0', main: './index.js' }))
+    fs.writeFileSync(path.join(root, 'index.js'), 'export const x = 1\n')
+    fs.writeFileSync(path.join(root, 'big.js'), '// ' + 'x'.repeat(2000) + '\n')
+    const report = await scanPluginDirectory(root, { maxFileBytes: 100 });
+    // The declared entry (index.js) gets the larger entry ceiling; the ordinary
+    // oversized file is still reported as a blind spot instead of "clean".
+    assert.equal(report.filesScanned, 2);
+    assert.ok(report.limits.filesSkipped > 0);
+    assert.ok(report.limits.oversized.includes('big.js'));
+    assert.ok(findingByRule(report, 'VG-SCAN-03'), 'expected an info finding for skipped files');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('declared entry files get a larger ceiling; ordinary large files stay oversized', async () => {
+  const root = tempDir('vigil-entry-cap-')
+  try {
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'entry-cap', version: '1.0.0', main: './lib/index.js' }))
+    fs.mkdirSync(path.join(root, 'lib'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'extra'), { recursive: true })
+    const chunk = '// padding line\n'
+    const big = chunk.repeat(Math.ceil((1.5 * 1024 * 1024) / chunk.length))
+    fs.writeFileSync(path.join(root, 'lib', 'index.js'), big)
+    fs.writeFileSync(path.join(root, 'extra', 'big.js'), big)
+    const report = await scanPluginDirectory(root)
+    assert.equal(report.limits.oversized.includes('lib/index.js'), false, 'a 1.5 MiB declared entry must be scanned')
+    assert.equal(report.filesScanned, 2, 'manifest + declared entry must be scanned')
+    assert.ok(report.limits.oversized.includes('extra/big.js'), 'a 1.5 MiB non-entry file is still oversized')
+    assert.ok(report.limits.filesSkipped > 0)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('patch !!js expressions and nested inserts are reported', async () => {

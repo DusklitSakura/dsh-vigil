@@ -23,6 +23,7 @@ import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { scanPluginDirectory } from './audit/scan.js'
 import { summarizeInstallScan } from './audit/install-scan.js'
+import { fingerprintDirectory } from './audit/fingerprint.js'
 import { sha256 } from './util.js'
 
 const DEFAULT_INTERVAL_MS = 60_000
@@ -40,6 +41,10 @@ const MAX_AUDITS = 12
  *   dshHome?: string,
  *   intervalMs?: number,
  *   maxAudits?: number,
+ *   cache?: any,
+ *   cacheEnabled?: boolean|(() => boolean),
+ *   getFingerprintLimits?: () => { maxFiles?: number, maxBytes?: number },
+ *   fingerprintLimits?: { maxFiles?: number, maxBytes?: number },
  * }} [options]
  */
 export function createInstallWatcher(options = {}) {
@@ -66,6 +71,184 @@ export function createInstallWatcher(options = {}) {
     if (typeof value.enabled === 'boolean') ast.enabled = value.enabled
     if (typeof value.level === 'string') ast.level = value.level
     return Object.keys(ast).length > 0 ? ast : undefined
+  }
+
+  /**
+   * Optional tamper-evident cache (see audit-cache.js). Every cache problem
+   * degrades to "no hit" and a normal scan; the cache never gates the audit.
+   */
+  const cache = options.cache ?? null
+  const getCacheEnabled = typeof options.cacheEnabled === 'function'
+    ? options.cacheEnabled
+    : () => options.cacheEnabled
+
+  function cacheUsable() {
+    if (!cache) return false
+    try {
+      if (getCacheEnabled() === false) return false
+      return cache.enabled !== false
+    } catch {
+      return false
+    }
+  }
+
+  /** Live fingerprint budgets (config.installAudit.cacheMaxFiles/cacheMaxBytes). */
+  function currentFingerprintLimits() {
+    try {
+      const source = typeof options.getFingerprintLimits === 'function'
+        ? options.getFingerprintLimits()
+        : options.fingerprintLimits
+      /** @type {{ maxFiles?: number, maxBytes?: number }} */
+      const limits = {}
+      const maxFiles = Number(source?.maxFiles)
+      const maxBytes = Number(source?.maxBytes)
+      if (Number.isFinite(maxFiles) && maxFiles > 0) limits.maxFiles = Math.floor(maxFiles)
+      if (Number.isFinite(maxBytes) && maxBytes > 0) limits.maxBytes = Math.floor(maxBytes)
+      return limits
+    } catch {
+      return {}
+    }
+  }
+
+  /**
+   * The public fingerprint shape carried on audit entries and feed rows.
+   * @param {any} fingerprint
+   */
+  function publicFingerprint(fingerprint) {
+    if (!fingerprint || typeof fingerprint.hash !== 'string' || fingerprint.hash === '') return null
+    return {
+      algorithm: typeof fingerprint.algorithm === 'string' ? fingerprint.algorithm : 'sha256',
+      hash: fingerprint.hash,
+      files: Number(fingerprint.files) || 0,
+      bytes: Number(fingerprint.bytes) || 0,
+      truncated: fingerprint.truncated === true,
+    }
+  }
+
+  /**
+   * Read a verified cache entry; returns null for any miss or malformed payload.
+   * @param {string} profile
+   * @param {string} name
+   * @param {string} version
+   */
+  function readCached(profile, name, version) {
+    if (!cacheUsable()) return null
+    try {
+      const payload = cache.read(profile, name, version)
+      if (!payload || payload.schema !== 1) return null
+      if (!payload.fingerprint || typeof payload.fingerprint.hash !== 'string') return null
+      if (!payload.static || typeof payload.static !== 'object') return null
+      return payload
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Persist the verified result of a fresh scan. An existing cache entry is
+   * reused only for the same content fingerprint, so an AI result cannot survive
+   * a package change; a different hash drops it.
+   * @param {string} profile
+   * @param {string} name
+   * @param {string} version
+   * @param {any} fingerprint
+   * @param {object} auditEntry
+   */
+  function writeCached(profile, name, version, fingerprint, auditEntry) {
+    if (!fingerprint || typeof fingerprint.hash !== 'string') return
+    if (!cacheUsable()) return
+    try {
+      let ai = null
+      try {
+        const previous = cache.read(profile, name, version)
+        if (previous?.fingerprint?.hash === fingerprint.hash) ai = previous.ai ?? null
+      } catch {
+        ai = null
+      }
+      cache.write(profile, name, version, {
+        schema: 1,
+        plugin: { name, version },
+        fingerprint: {
+          algorithm: typeof fingerprint.algorithm === 'string' ? fingerprint.algorithm : 'sha256',
+          hash: fingerprint.hash,
+          files: Number(fingerprint.files) || 0,
+          bytes: Number(fingerprint.bytes) || 0,
+        },
+        // No path fields: the payload must stay valid if the profile directory
+        // is recreated at a different absolute location.
+        static: {
+          at: auditEntry.at,
+          scanReason: auditEntry.scanReason,
+          blockers: auditEntry.blockers,
+          review: auditEntry.review,
+          notice: auditEntry.notice,
+          ruleIds: auditEntry.ruleIds,
+          top: auditEntry.top,
+          total: auditEntry.total,
+          truncated: auditEntry.truncated === true,
+          text: auditEntry.text,
+          filesScanned: auditEntry.filesScanned,
+          oversized: auditEntry.oversized,
+          coverage: auditEntry.coverage,
+        },
+        ai,
+        savedAt: new Date().toISOString(),
+      })
+    } catch {
+      // the cache is optional; a write failure only costs a re-scan next time
+    }
+  }
+
+  /** Human-readable suffix used by the audit-log reason. */
+  function scanReasonLabel(scanReason) {
+    if (scanReason === 'update') return '（更新）'
+    if (scanReason === 'manual') return '（手动重扫）'
+    return ''
+  }
+
+  /**
+   * Push one finished audit and mirror it into the audit log/feed. Shared by the
+   * scanner path and the cache-hit path so both stay identical in shape.
+   * @param {any} auditEntry
+   */
+  function publishAudit(auditEntry) {
+    audits.push(auditEntry)
+    if (audits.length > maxAudits) audits.shift()
+    try {
+      onAudit?.(auditEntry)
+    } catch {
+      // the optional AI audit must never disturb the static scan
+    }
+    try {
+      const version = auditEntry.version ? `@${auditEntry.version}` : ''
+      record?.({
+        kind: 'event',
+        event: 'install-scan',
+        tool: 'plugin_manager',
+        // A post-install/manual scan is an observation, not a decision: nothing
+        // was asked, so recording `ask` would pollute the "询问" counters.
+        decision: 'none',
+        ruleIds: auditEntry.ruleIds,
+        reason: `${auditEntry.name}${version}${scanReasonLabel(auditEntry.scanReason)}${auditEntry.cacheHit ? '（缓存复用）' : ''} ${auditEntry.text}`,
+        extra: {
+          target: auditEntry.name,
+          version: auditEntry.version,
+          profile: auditEntry.profile,
+          scanReason: auditEntry.scanReason,
+          blockers: auditEntry.blockers,
+          review: auditEntry.review,
+          notices: auditEntry.notice,
+          findings: auditEntry.top,
+          totalFindings: auditEntry.total,
+          truncated: auditEntry.truncated === true,
+          cacheHit: auditEntry.cacheHit === true,
+          fingerprint: auditEntry.fingerprint?.hash ?? null,
+        },
+      })
+    } catch {
+      // audit failures never block the watcher
+    }
+    return auditEntry
   }
 
   /** @type {Map<string, DependencyEntry>|null} */
@@ -169,7 +352,9 @@ export function createInstallWatcher(options = {}) {
   }
 
   /**
-   * Scan one installed dependency and publish the result.
+   * Scan one installed dependency and publish the result. A verified cache hit
+   * replaces the scanner call; a manual scan always re-scans and refreshes the
+   * cache (the user explicitly asked for current content).
    * @param {DependencyEntry} entry
    * @param {'install'|'update'|'manual'} scanReason
    * @returns {Promise<object|null>}
@@ -177,6 +362,20 @@ export function createInstallWatcher(options = {}) {
   async function auditDependency(entry, scanReason) {
     const located = locateInstalled(entry.profileDir, entry.name)
     if (!located) return null
+    const profile = basename(entry.profileDir)
+    const versionKey = located.version ?? ''
+    // Content is what a cache hit means: a different tree must never reuse a
+    // previous verdict, even when the version string is identical.
+    const fingerprint = await fingerprintDirectory(located.dir, currentFingerprintLimits())
+    if (scanReason !== 'manual') {
+      const cached = readCached(profile, entry.name, versionKey)
+      if (cached && fingerprint
+        && cached.plugin?.name === entry.name
+        && cached.plugin?.version === versionKey
+        && cached.fingerprint?.hash === fingerprint.hash) {
+        return publishCachedAudit(entry, located, scanReason, cached, fingerprint)
+      }
+    }
     let report
     scanState.analyzing = entry.name
     scanState.scanned = 0
@@ -219,7 +418,7 @@ export function createInstallWatcher(options = {}) {
     const auditEntry = {
       name: entry.name,
       version: located.version,
-      profile: basename(entry.profileDir),
+      profile,
       /** Absolute package directory; the settings page uses it for AI audit. */
       dir: located.dir,
       at: new Date().toISOString(),
@@ -232,41 +431,55 @@ export function createInstallWatcher(options = {}) {
       total: summary.total,
       truncated: summary.truncated === true,
       text: summary.text,
+      filesScanned: summary.filesScanned,
+      oversized: summary.oversized,
+      /** Structured coverage: names oversized files the static scan never read. */
+      coverage: summary.coverage,
+      fingerprint: publicFingerprint(fingerprint),
+      cacheHit: false,
     }
-    audits.push(auditEntry)
-    if (audits.length > maxAudits) audits.shift()
-    try {
-      onAudit?.(auditEntry)
-    } catch {
-      // the optional AI audit must never disturb the static scan
+    // Persist before publishing: a synchronous `onAudit` consumer may start the
+    // AI audit immediately, and its result is written back into this entry.
+    writeCached(profile, entry.name, versionKey, fingerprint, auditEntry)
+    return publishAudit(auditEntry)
+  }
+
+  /**
+   * Publish an audit entry reconstructed from a verified cache payload.
+   * @param {DependencyEntry} entry
+   * @param {{ version: string|null, dir: string }} located
+   * @param {'install'|'update'} scanReason
+   * @param {any} cached
+   * @param {any} fingerprint
+   * @returns {object}
+   */
+  function publishCachedAudit(entry, located, scanReason, cached, fingerprint) {
+    const previous = cached.static
+    const auditEntry = {
+      name: entry.name,
+      version: located.version,
+      profile: basename(entry.profileDir),
+      dir: located.dir,
+      at: new Date().toISOString(),
+      scanReason,
+      blockers: Number(previous.blockers) || 0,
+      review: Number(previous.review) || 0,
+      notice: Number(previous.notice) || 0,
+      ruleIds: Array.isArray(previous.ruleIds) ? previous.ruleIds.slice(0, 12) : [],
+      top: Array.isArray(previous.top) ? previous.top : [],
+      total: Number(previous.total) || 0,
+      truncated: previous.truncated === true,
+      text: typeof previous.text === 'string' ? previous.text : '',
+      filesScanned: Number(previous.filesScanned) || 0,
+      oversized: Array.isArray(previous.oversized) ? previous.oversized : [],
+      coverage: previous.coverage && typeof previous.coverage === 'object' ? previous.coverage : null,
+      fingerprint: publicFingerprint(fingerprint),
+      cacheHit: true,
     }
-    try {
-      record?.({
-        kind: 'event',
-        event: 'install-scan',
-        tool: 'plugin_manager',
-        // A post-install/manual scan is an observation, not a decision: nothing
-        // was asked, so recording `ask` would pollute the "询问" counters.
-        decision: 'none',
-        ruleIds: auditEntry.ruleIds,
-        reason: `${entry.name}${located.version ? `@${located.version}` : ''}${scanReason === 'update' ? '（更新）' : scanReason === 'manual' ? '（手动重扫）' : ''} ${summary.text}`,
-        extra: {
-          target: entry.name,
-          version: located.version,
-          profile: auditEntry.profile,
-          scanReason,
-          blockers: summary.blockers,
-          review: summary.review,
-          notices: summary.notice,
-          findings: summary.top,
-          totalFindings: summary.total,
-          truncated: summary.truncated === true,
-        },
-      })
-    } catch {
-      // audit failures never block the watcher
-    }
-    return auditEntry
+    // The complete AI answer rides along so the settings page can expand it
+    // without a second round trip; the cache signature already covers it.
+    if (cached.ai && typeof cached.ai === 'object') auditEntry.ai = cached.ai
+    return publishAudit(auditEntry)
   }
 
   /** One pass over every profile; returns the audits this pass produced. */

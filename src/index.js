@@ -27,6 +27,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { acquireAuditLog } from './audit-log.js'
+import { createAuditCache } from './audit-cache.js'
 import { createApprovalQueue } from './approval.js'
 import { attachPluginManagerGate } from './install-gate.js'
 import { lookupBaseline, recordBaseline } from './install-baseline.js'
@@ -48,9 +49,11 @@ import {
   readProvisionReceipt,
   writeProvisionReceipt,
 } from './sage-provision.js'
-import { killSwitchState } from './config.js'
+import { killSwitchState, resolveConfig } from './config.js'
 import { Config } from './config-schema.js'
 import { configFingerprint, snapshotConfig } from './live-config.js'
+import { createHolidaySync } from './holiday-sync.js'
+import { createPricingSync } from './pricing-sync.js'
 import { registerTools } from './tools.js'
 import { getRulePack } from './rules/pack.js'
 import { DEFAULT_APPROVAL_TIMEOUT_MS, readJson, resolvePath, truncate } from './util.js'
@@ -239,6 +242,103 @@ export async function apply(ctx, config) {
   const routes = createRouteRegistry({ logger })
 
   const snapshot = () => snapshotConfig(config)
+  /**
+   * Online DeepSeek price table (docs Markdown → parsed table → disk cache).
+   * Created once: `enabled`/`intervalHours` are getters over the live config so
+   * a Settings save takes effect without a reload and without dropping the good
+   * in-memory snapshot. The cache file path comes from the initial config
+   * snapshot because the state directory does not move.
+   * @type {ReturnType<typeof createPricingSync>|null}
+   */
+  const pricingSync = (() => {
+    try {
+      const resolved = resolveConfig(snapshot()).config
+      return createPricingSync({
+        file: resolved.paths.pricingSnapshotFile,
+        enabled: () => snapshotConfig(config).aiAudit?.pricing?.sync !== false,
+        intervalHours: () => Number(snapshotConfig(config).aiAudit?.pricing?.syncIntervalHours) || 24,
+        logger,
+      })
+    } catch (error) {
+      logger.warn(`[dsh-vigil] 官方价目表同步初始化失败，继续使用内置价目表：${String(error)}`)
+      return null
+    }
+  })()
+  /** Raw price table for `resolvePricing`; `null` keeps the bundled table. */
+  const getPricingSnapshot = () => {
+    try {
+      return pricingSync?.current().snapshot ?? null
+    } catch {
+      return null
+    }
+  }
+  /** Bounded sync status for the settings card, feed and route. */
+  const getPricingSync = () => {
+    try {
+      return pricingSync?.status() ?? null
+    } catch {
+      return null
+    }
+  }
+  /**
+   * Warm the price cache in the background. Only when the paid AI audit is on:
+   * it is the only consumer, so an installation that never enabled it stays
+   * offline (the manual `pricing-sync` action still works on demand).
+   * @returns {void}
+   */
+  const warmPricingSync = () => {
+    if (!pricingSync) return
+    if (snapshot().aiAudit?.enabled !== true) return
+    pricingSync.refresh().catch(() => {})
+  }
+  /**
+   * Online PRC holiday calendar (chinese-days yearly JSON → disk cache). Same
+   * live-getter policy as the price sync: `enabled`/`intervalHours` follow the
+   * live config without recreating the object or dropping the loaded years. The
+   * cache path comes from the initial config snapshot because the state
+   * directory does not move.
+   * @type {ReturnType<typeof createHolidaySync>|null}
+   */
+  const holidaySync = (() => {
+    try {
+      const resolved = resolveConfig(snapshot()).config
+      return createHolidaySync({
+        file: resolved.paths.holidaySnapshotFile,
+        enabled: () => snapshotConfig(config).aiAudit?.pricing?.holidaySync !== false,
+        intervalHours: () => Number(snapshotConfig(config).aiAudit?.pricing?.holidayIntervalHours) || 168,
+        logger,
+      })
+    } catch (error) {
+      logger.warn(`[dsh-vigil] 法定节假日同步初始化失败，继续使用内置节假日表：${String(error)}`)
+      return null
+    }
+  })()
+  /** Holiday set for `resolvePricing`; `null` keeps the bundled 2026 table. */
+  const getHolidays = () => {
+    try {
+      return holidaySync?.current().holidays ?? null
+    } catch {
+      return null
+    }
+  }
+  /** Bounded holiday-sync status for the settings card, feed and route. */
+  const getHolidayStatus = () => {
+    try {
+      return holidaySync?.status() ?? null
+    } catch {
+      return null
+    }
+  }
+  /**
+   * Warm the holiday calendar in the background, for the same reason as the
+   * price cache: only the paid audit uses it, and a failure is never fatal.
+   * @returns {void}
+   */
+  const warmHolidaySync = () => {
+    if (!holidaySync) return
+    if (snapshot().aiAudit?.enabled !== true) return
+    holidaySync.refresh().catch(() => {})
+  }
   const isDisabled = () => Boolean(runtime) && killSwitchState(runtime.config, { existsSync }).active
   const acquireAudit = (nextConfig, logger) => acquireAuditLog(nextConfig, logger)
   // One queue for the plugin lifetime: pending 允许/拒绝 answers must survive a
@@ -258,6 +358,22 @@ export async function apply(ctx, config) {
     },
   })
   disposers.push(() => approvalQueue.dispose())
+  // Tamper-evident cache for install audit results. It is constructed even while
+  // the switch is off so enabling it in Settings takes effect without a reload;
+  // every failure here degrades to "scan normally".
+  const auditCache = (() => {
+    try {
+      const resolved = resolveConfig(snapshot()).config
+      return createAuditCache({
+        dir: resolved.paths.auditCacheDir,
+        secretFile: join(resolved.paths.auditCacheDir, '.secret'),
+        logger,
+      })
+    } catch (error) {
+      logger.warn(`[dsh-vigil] 安装审计缓存不可用，将始终重新扫描：${String(error)}`)
+      return null
+    }
+  })()
   // Install-time static audit for every install surface: the watcher diffs the
   // profiles' dependency sets and scans newly added bundles after the fact.
   const installWatcher = createInstallWatcher({
@@ -265,6 +381,13 @@ export async function apply(ctx, config) {
     // The raw Config leaves are volatile getters; hand the watcher a snapshot
     // so its background scans see the user's current AST setting as plain data.
     getAst: () => snapshotConfig(config).scan?.ast,
+    // Fingerprint-bound cache: a content change or a bad signature forces a scan.
+    cache: auditCache,
+    cacheEnabled: () => snapshotConfig(config).installAudit?.cacheEnabled !== false,
+    getFingerprintLimits: () => {
+      const installAudit = snapshotConfig(config).installAudit ?? {}
+      return { maxFiles: installAudit.cacheMaxFiles, maxBytes: installAudit.cacheMaxBytes }
+    },
     record: entry => {
       try {
         runtime?.audit?.record(entry)
@@ -280,6 +403,39 @@ export async function apply(ctx, config) {
       }
     },
   })
+  /**
+   * Write a finished AI answer back into the matching install-audit cache entry.
+   * The answer is bound to the payload's fingerprint: without a matching entry
+   * (or after the package content changed) there is nothing safe to update.
+   * @param {any} payload complete AI result from `createAiAudit().saveCache`
+   */
+  function saveAiAuditCache(payload) {
+    try {
+      if (!auditCache || !payload?.fingerprint?.hash) return
+      if (snapshotConfig(config).installAudit?.cacheEnabled === false) return
+      const name = payload?.plugin?.name
+      const version = payload?.plugin?.version
+      const dir = payload?.plugin?.dir
+      if (typeof name !== 'string' || name === '' || typeof version !== 'string') return
+      if (!payload.ai || typeof payload.ai !== 'object') return
+      const list = installWatcher.list()
+      const entry = [...list].reverse().find(item => (
+        (typeof dir === 'string' && item?.dir === dir)
+        || (item?.name === name && String(item?.version ?? '') === version)
+      ))
+      if (!entry || typeof entry.profile !== 'string' || entry.profile === '') return
+      const cached = auditCache.read(entry.profile, name, version)
+      if (!cached) return
+      if (cached.fingerprint?.hash !== payload.fingerprint.hash) return
+      auditCache.write(entry.profile, name, version, {
+        ...cached,
+        ai: payload.ai,
+        savedAt: new Date().toISOString(),
+      })
+    } catch {
+      // the cache is optional; a failure must never disturb the AI audit path
+    }
+  }
   disposers.push(() => installWatcher.stop())
   /**
    * Automatic AI audit after a static install scan, per aiAudit config.
@@ -293,13 +449,23 @@ export async function apply(ctx, config) {
     // Manual re-scans are an explicit user action and must never spend tokens
     // on their own; only automatic install/update scans may auto-audit.
     if (entry?.scanReason === 'manual') return
+    // A verified cache hit already carries the paid AI answer for this exact
+    // content; re-running it would spend tokens for the same verdict.
+    if (entry?.cacheHit === true && entry?.ai && typeof entry.ai === 'object') return
     const decision = service.shouldAutoRun()
     if (!decision.run) {
       service.defer(entry.dir, decision.reason)
       return
     }
     try {
-      await service.run({ dir: entry.dir, reason: 'install', staticSummary: entry.text ?? null })
+      await service.run({
+        dir: entry.dir,
+        reason: 'install',
+        staticSummary: entry.text ?? null,
+        // Structured coverage: tells the prompt which files the static scan
+        // skipped as oversized instead of letting it claim "lib was not scanned".
+        staticCoverage: entry.coverage ?? null,
+      })
     } catch (error) {
       logger.warn(`[dsh-vigil] 安装后 AI 审计失败：${error instanceof Error ? error.message : String(error)}`)
     }
@@ -382,7 +548,7 @@ export async function apply(ctx, config) {
     }
     refreshing = (async () => {
       try {
-        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm') })
+        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), getPricingSnapshot, getPricingSync, getHolidays, getHolidayStatus, aiSaveCache: saveAiAuditCache })
         const previous = runtime
         // Canary: a bait file under the state dir whose token is watched in
         // outbound requests. Planted per generation so the token rotates.
@@ -436,6 +602,11 @@ export async function apply(ctx, config) {
         })
         scheduleSageProvision()
         scheduleSageUpdate()
+        // A config save may have enabled the AI audit or the online sources:
+        // warm the caches now (TTL-guarded), so the next estimate already uses
+        // them without blocking the settings save.
+        warmPricingSync()
+        warmHolidaySync()
         if (previous?.quarantine && previous.quarantine !== runtime.quarantine) {
           // The old facade only closes over config; nothing to release.
         }
@@ -706,7 +877,13 @@ export async function apply(ctx, config) {
   // Initial generation. It must exist before the wrappers below can run.
   // Keep every dependency the refresh path passes: a missing dep here leaves
   // optional features (AI audit) dead until the next config-driven rebuild.
-  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm') })
+  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), getPricingSnapshot, getPricingSync, getHolidays, getHolidayStatus, aiSaveCache: saveAiAuditCache })
+
+  // Activation warm-up: refresh the online price table and holiday calendar in
+  // the background when the paid audit is enabled (never blocks activation,
+  // never throws).
+  warmPricingSync()
+  warmHolidaySync()
 
   const hookWrapper = async (exec, next) => {
     ensureFresh()
@@ -819,6 +996,10 @@ export async function apply(ctx, config) {
         rebuild: reason => rebuild(reason),
         getRulesUpdateState: () => rulesUpdateState,
         runRulesUpdate,
+        /** Manual `pricing-sync` action: force one online price-table refresh. */
+        refreshPricingSync: () => pricingSync?.refresh({ force: true }),
+        /** Manual `pricing-sync` action also forces one holiday refresh. */
+        refreshHolidaySync: () => holidaySync?.refresh({ force: true }),
       }
       return routes.attach(connection, deps)
     }
