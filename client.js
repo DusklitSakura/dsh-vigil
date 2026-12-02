@@ -446,7 +446,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelAiAuditMaxBytesUnit: '单次最多字节数（KB）',
       installOobeTitle: '安装设置：安全策略',
       oobeWelcomeTitle: '首次设置守夜人',
-      oobeWelcomeSummary: '选择安全策略与可选的 AI 审计；完成后不再自动弹出，随时可在设置里修改。',
+      oobeWelcomeSummary: '选择安全策略、可选的 AI 审计与 Sage 引擎；完成后不再自动弹出，随时可在设置里修改。',
+      oobeSageTitle: 'Sage 引擎（可选）',
+      oobeSageNote: '启用后会在宿主进程内加载第三方规则引擎；不启用时使用内置规则。',
+      oobeSageIntro: 'Sage 是第三方运行时威胁规则引擎（@gendigital/sage）：按规则集评估工具调用中的凭证读取、数据外发、编码命令、持久化等行为，作为内置规则的补充。可自动下载/更新引擎与规则；敏感度越高越保守。',
+      oobeSageStatus: '当前：{state} · {rules} 条规则',
       installOobeNote: '这些会写入守夜人设置，之后可在 设置 → 守夜人 修改。',
       installOobeQuarantine: '启用隔离区',
       installOobeInlineApproval: '对话内直接审批',
@@ -981,7 +985,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       labelAiAuditMaxBytesUnit: 'Max bytes per scan (KB)',
       installOobeTitle: 'Install setup: safety policy',
       oobeWelcomeTitle: 'Set up Vigil',
-      oobeWelcomeSummary: 'Choose a safety policy and optional AI audit; the wizard stops popping up afterwards and stays editable in Settings.',
+      oobeWelcomeSummary: 'Choose a safety policy, optional AI audit and the Sage engine; the wizard stops popping up afterwards and stays editable in Settings.',
+      oobeSageTitle: 'Sage engine (optional)',
+      oobeSageNote: 'Enabling loads a third-party rule engine in the host process; without it the built-in rules are used.',
+      oobeSageIntro: 'Sage is a third-party runtime threat engine (@gendigital/sage): it evaluates tool calls for credential reads, data egress, encoded commands and persistence as a complement to the built-in rules. It can download/update the engine and rules automatically; a higher sensitivity is more conservative.',
+      oobeSageStatus: 'Current: {state} · {rules} rules',
       installOobeNote: 'These values are written to the Vigil settings; change them later in Settings → Vigil.',
       installOobeQuarantine: 'Enable quarantine',
       installOobeInlineApproval: 'Inline approval in chat',
@@ -4791,7 +4799,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
      * The two old flat blocks are gone; a single footer owns the step actions.
      */
     function InstallOobe(props) {
-      const { t, audit, configured, onMessage, onChanged, onDone } = props
+      const { t, audit, configured, sage, onMessage, onChanged, onDone } = props
       const catalog = useAiAuditCatalog()
       const [step, setStep] = React.useState(1)
       const [ready, setReady] = React.useState(false)
@@ -4805,6 +4813,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const [logArguments, setLogArguments] = React.useState(true)
       const [locale, setLocale] = React.useState('auto')
       const [openGroups, setOpenGroups] = React.useState({})
+      const [sageEnabled, setSageEnabled] = React.useState(false)
+      const [sageAutoUpdate, setSageAutoUpdate] = React.useState(true)
+      const [sageRequired, setSageRequired] = React.useState(false)
+      const [sageSensitivity, setSageSensitivity] = React.useState('balanced')
       const [when, setWhen] = React.useState(() => {
         if (!configured?.configured) return 'offpeak'
         if (configured?.enabled !== true) return 'never'
@@ -4856,6 +4868,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             setLocale(typeof loadedLocale === 'string' && LOCALE_FIELD.options.some(option => option.value === loadedLocale) ? loadedLocale : 'auto')
             const loadedPricingMode = getPath(value, 'aiAudit.pricing.mode')
             setPricingMode(loadedPricingMode === 'custom' ? 'custom' : 'official')
+            setSageEnabled(getPath(value, 'sage.enabled') === true)
+            setSageAutoUpdate(getPath(value, 'sage.autoUpdate') !== false)
+            setSageRequired(getPath(value, 'sage.required') === true)
+            const loadedSensitivity = getPath(value, 'sage.sensitivity')
+            setSageSensitivity(loadedSensitivity === 'paranoid' || loadedSensitivity === 'relaxed' ? loadedSensitivity : 'balanced')
           } catch {
             // keep the defaults; the wizard can still save them
           } finally {
@@ -5007,6 +5024,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             // Bytes on the wire: `aiMaxBytes` is never the KiB number shown above.
             values['aiAudit.maxBytes'] = Math.max(1024, Math.round(Number(aiMaxBytes) || 262144))
             values['aiAudit.configuredAt'] = new Date().toISOString()
+            values['sage.enabled'] = sageEnabled === true
+            values['sage.autoUpdate'] = sageAutoUpdate === true
+            values['sage.required'] = sageRequired === true
+            values['sage.sensitivity'] = sageSensitivity
             values['oobe.completedAt'] = new Date().toISOString()
             await savePartialConfig(pluginCtx, values)
             await refreshFeed()
@@ -5099,17 +5120,79 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         h('span', { className: 'dsh-vigil-oobe-field-label' }, t(labelKey)),
         h(Switch, { checked, label: t(labelKey), disabled: busy, onChange }))
 
-      const group = (key, titleKey, body) => h('div', { key, className: 'dsh-vigil-oobe-group' },
-        h('button', {
-          type: 'button',
-          className: 'dsh-vigil-oobe-group-head',
-          'aria-expanded': openGroups[key] ? 'true' : 'false',
-          disabled: busy,
-          onClick: () => toggleGroup(key),
-        },
-        h('span', { className: 'dsh-vigil-oobe-group-title' }, t(titleKey)),
-        chevron(openGroups[key])),
-        openGroups[key] ? h('div', { className: 'dsh-vigil-oobe-group-body' }, body) : null)
+      // Custom mode mirrors the Settings page: the same FieldRow component and
+      // card/row styling, so both surfaces look and behave identically.
+      const policyDraft = {
+        maxFiles,
+        maxBytesMiB,
+        quarantineEnabled,
+        ttlDays,
+        inlineApproval,
+        logArguments,
+        locale,
+      }
+      const setPolicyValue = (path, value) => {
+        if (path === 'maxFiles') setMaxFiles(Number(value) || 0)
+        else if (path === 'maxBytesMiB') setMaxBytesMiB(Number(value) || 0)
+        else if (path === 'quarantineEnabled') setQuarantineEnabled(value === true)
+        else if (path === 'ttlDays') setTtlDays(Number(value) || 0)
+        else if (path === 'inlineApproval') setInlineApproval(value === true)
+        else if (path === 'logArguments') setLogArguments(value === true)
+        else if (path === 'locale') setLocale(String(value))
+      }
+      const policyRow = field => h(FieldRow, {
+        key: field.path,
+        field,
+        draft: policyDraft,
+        t,
+        disabled: busy,
+        onChange: setPolicyValue,
+      })
+      const policyRows = {
+        thresholds: [
+          { path: 'maxFiles', labelKey: 'labelMaxFiles', type: 'number', min: 1, step: 100 },
+          { path: 'maxBytesMiB', labelKey: 'labelMaxBytes', type: 'number', min: 1, step: 10 },
+        ],
+        quarantine: [
+          { path: 'quarantineEnabled', labelKey: 'installOobeQuarantine', type: 'switch' },
+          { path: 'ttlDays', labelKey: 'labelTtl', type: 'number', min: 1, step: 1 },
+        ],
+        approval: [{ path: 'inlineApproval', labelKey: 'installOobeInlineApproval', type: 'switch' }],
+        privacy: [{ path: 'logArguments', labelKey: 'installOobeLogArguments', type: 'switch' }],
+        appearance: [{ path: 'locale', labelKey: 'labelLocale', type: 'select', options: LOCALE_FIELD.options }],
+      }
+
+      const sageDraft = { sageEnabled, sageAutoUpdate, sageRequired, sageSensitivity }
+      const setSageValue = (path, value) => {
+        if (path === 'sageEnabled') setSageEnabled(value === true)
+        else if (path === 'sageAutoUpdate') setSageAutoUpdate(value === true)
+        else if (path === 'sageRequired') setSageRequired(value === true)
+        else if (path === 'sageSensitivity') setSageSensitivity(String(value))
+      }
+      const sageRow = field => h(FieldRow, {
+        key: field.path,
+        field,
+        draft: sageDraft,
+        t,
+        disabled: busy,
+        onChange: setSageValue,
+      })
+
+      const group = (key, titleKey, body) => h('div', { key, className: 'dsh-vigil-group' },
+        h('div', { className: 'dsh-vigil-group-header' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-vigil-group-toggle',
+            'aria-expanded': openGroups[key] ? 'true' : 'false',
+            disabled: busy,
+            onClick: () => toggleGroup(key),
+          },
+          h('span', { className: 'dsh-vigil-group-title' }, t(titleKey)),
+          chevron(openGroups[key]))),
+        openGroups[key]
+          ? h('div', { className: 'dsh-vigil-card dsh-vigil-oobe-fields' },
+            h('div', { className: 'dsh-vigil-card-body' }, body))
+          : null)
 
       // ---- step 1: presets / folded custom form ----
       const presetCards = [
@@ -5160,21 +5243,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         mode === 'preset'
           ? h('div', { className: 'dsh-vigil-oobe-cards' }, presetCards)
           : h('div', { className: 'dsh-vigil-oobe-groups' },
-            group('thresholds', 'oobeGroupThresholds', [
-              numberField('max-files', 'labelMaxFiles', maxFiles, setMaxFiles, { step: 100 }),
-              numberField('max-bytes', 'labelMaxBytes', maxBytesMiB, setMaxBytesMiB, { step: 10 }),
-            ]),
-            group('quarantine', 'oobeGroupQuarantine', [
-              switchField('quarantine-enabled', 'installOobeQuarantine', quarantineEnabled, setQuarantineEnabled),
-              numberField('ttl-days', 'labelTtl', ttlDays, setTtlDays),
-            ]),
-            group('approval', 'oobeGroupApproval', [
-              switchField('inline-approval', 'installOobeInlineApproval', inlineApproval, setInlineApproval),
-            ]),
-            group('privacy', 'oobeGroupPrivacy', [
-              switchField('log-arguments', 'installOobeLogArguments', logArguments, setLogArguments),
-            ]),
-            group('appearance', 'oobeGroupAppearance', [localeRow])))
+            group('thresholds', 'oobeGroupThresholds', policyRows.thresholds.map(policyRow)),
+            group('quarantine', 'oobeGroupQuarantine', policyRows.quarantine.map(policyRow)),
+            group('approval', 'oobeGroupApproval', policyRows.approval.map(policyRow)),
+            group('privacy', 'oobeGroupPrivacy', policyRows.privacy.map(policyRow)),
+            group('appearance', 'oobeGroupAppearance', policyRows.appearance.map(policyRow))))
 
       // ---- step 2: AI audit timing, route, advanced pricing, estimate ----
       const aiCards = [
@@ -5298,13 +5371,43 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               : null)
           : null)
 
-      const body = step === 1 ? policyBody : aiBody
+      // ---- step 3: optional Sage engine ----
+      const sageBody = h('div', { key: 'sage', className: 'dsh-vigil-oobe-body' },
+        h('p', { className: 'dsh-vigil-row-description' }, t('oobeSageIntro')),
+        sage
+          ? h('p', { className: 'dsh-vigil-meta' }, t('oobeSageStatus')
+            .replace('{state}', String(sage.state ?? '?'))
+            .replace('{rules}', String(sage.rules ?? 0)))
+          : null,
+        h('div', { className: 'dsh-vigil-card dsh-vigil-oobe-fields' },
+          h('div', { className: 'dsh-vigil-card-body' },
+            sageRow({ path: 'sageEnabled', labelKey: 'labelSageEnabled', hintKey: 'hintSageEnabled', type: 'switch' }),
+            sageRow({ path: 'sageAutoUpdate', labelKey: 'labelSageAutoUpdate', hintKey: 'hintSageAutoUpdate', type: 'switch' }),
+            sageRow({ path: 'sageRequired', labelKey: 'labelSageRequired', type: 'switch' }),
+            sageRow({
+              path: 'sageSensitivity',
+              labelKey: 'labelSageSensitivity',
+              type: 'select',
+              options: [
+                { value: 'balanced', labelKey: 'optBalanced' },
+                { value: 'paranoid', labelKey: 'optParanoid' },
+                { value: 'relaxed', labelKey: 'optRelaxed' },
+              ],
+            }))),
+        h('p', { className: 'dsh-vigil-meta' }, t('oobeSageNote')))
+
+      const body = step === 1 ? policyBody : step === 2 ? aiBody : sageBody
+      const stepTitles = ['installOobeTitle', 'aiAuditOobeTitle', 'oobeSageTitle']
+      const stepNotes = ['installOobeNote', 'aiAuditOobeNote', 'oobeSageNote']
+      const stepLabels = ['oobeStepPolicy', 'oobeStepAi', 'sageSection']
+      const stepTitle = stepTitles[step - 1] ?? stepTitles[0]
+      const stepNote = stepNotes[step - 1] ?? stepNotes[0]
 
       return h('section', { className: 'dsh-vigil-ai-oobe dsh-vigil-oobe' },
-        h('h4', { className: 'dsh-vigil-ai-oobe-title' }, t(step === 1 ? 'installOobeTitle' : 'aiAuditOobeTitle')),
-        h('p', { className: 'dsh-vigil-row-description' }, t(step === 1 ? 'installOobeNote' : 'aiAuditOobeNote')),
+        h('h4', { className: 'dsh-vigil-ai-oobe-title' }, t(stepTitle)),
+        h('p', { className: 'dsh-vigil-row-description' }, t(stepNote)),
         h('div', { className: 'dsh-vigil-tabs dsh-vigil-oobe-steps', role: 'tablist', 'aria-label': t('installDialogTitle') },
-          [1, 2].map(index => h('button', {
+          [1, 2, 3].map(index => h('button', {
             key: index,
             type: 'button',
             role: 'tab',
@@ -5315,17 +5418,17 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             onClick: () => goStep(index),
           },
           h('span', { className: 'dsh-vigil-oobe-step-index' }, String(index)),
-          t(index === 1 ? 'oobeStepPolicy' : 'oobeStepAi')))),
+          t(stepLabels[index - 1])))),
         body,
         h('div', { className: 'dsh-vigil-oobe-footer' },
           h('span', { className: 'dsh-vigil-oobe-status', role: 'status' }, message ?? ''),
           h('div', { className: 'dsh-vigil-oobe-actions' },
             h('button', { type: 'button', className: 'dsh-vigil-link', disabled: busy, onClick: skip }, t('oobeSkip')),
-            step === 2
-              ? h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy, onClick: () => goStep(1) }, t('oobeBack'))
+            step > 1
+              ? h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy, onClick: () => goStep(step - 1) }, t('oobeBack'))
               : null,
-            step === 1
-              ? h('button', { type: 'button', className: 'dsh-vigil-button dsh-vigil-button-primary', disabled: busy || !ready, onClick: () => goStep(2) }, t('oobeNext'))
+            step < 3
+              ? h('button', { type: 'button', className: 'dsh-vigil-button dsh-vigil-button-primary', disabled: busy || !ready, onClick: () => goStep(step + 1) }, t('oobeNext'))
               : h('button', { type: 'button', className: 'dsh-vigil-button dsh-vigil-button-primary', disabled: busy || !ready, onClick: finish }, busy ? t('aiAuditRunning') : t('oobeFinish')))))
     }
 
@@ -5459,6 +5562,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               t,
               audit: alerts.length > 0 ? alerts[alerts.length - 1] : undefined,
               configured: data?.aiAudit,
+              sage: data?.sage ?? null,
               onMessage: setMessage,
               onChanged: () => { void refreshFeed() },
               onDone: () => { setOobeDismissed(true); void refreshFeed() },
@@ -7401,6 +7505,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-oobe-modal .dsh-vigil-tab { height: 28px; padding: 0 10px; font-size: 12px; }
 .dsh-vigil-oobe-modal .dsh-vigil-oobe-footer { padding-top: 8px; }
 .dsh-vigil-oobe-modal .dsh-vigil-install-modal-head .dsh-vigil-modal-illustration { width: 40px; height: 40px; }
+.dsh-vigil-oobe-fields { margin: 4px 0 6px; }
+.dsh-vigil-oobe-fields .dsh-vigil-row { padding: 9px 0; }
+.dsh-vigil-oobe-fields .dsh-vigil-row:last-child { border-bottom: none; }
 /* Mascot from the three inlined illustrations: soft corner decoration. */
 .dsh-vigil-install-modal { position: relative; overflow: hidden; }
 .dsh-vigil-install-mascot { position: absolute; right: -12px; bottom: -16px; width: 176px; height: 176px; object-fit: contain; opacity: 0.12; pointer-events: none; user-select: none; z-index: 0; }
