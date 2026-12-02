@@ -53,12 +53,21 @@ function aiDetailFindings(findings) {
 /**
  * Bounded price detail for the feed: enough for the UI to label
  * official/custom and peak/off-peak without re-implementing the rule.
+ * `snapshot` says whether the number came from the online-synced table
+ * (`remote`) or the bundled fallback (`bundled`), plus its provenance.
  * @param {unknown} prices
- * @returns {{ source: 'official'|'custom', peak: boolean, currency: string, input: number, output: number, hit: number|null, note: string|null }|null}
+ * @returns {{ source: 'official'|'custom', peak: boolean, currency: string, input: number, output: number, hit: number|null, note: string|null, snapshot: { source: 'remote'|'bundled', fetchedAt: string|null, url: string|null }|null }|null}
  */
 function aiPrices(prices) {
   if (!prices || typeof prices !== 'object') return null
   const number = value => (Number.isFinite(Number(value)) ? Number(value) : 0)
+  const snapshot = prices.snapshot && typeof prices.snapshot === 'object'
+    ? {
+      source: prices.snapshot.source === 'remote' ? 'remote' : 'bundled',
+      fetchedAt: typeof prices.snapshot.fetchedAt === 'string' ? prices.snapshot.fetchedAt : null,
+      url: typeof prices.snapshot.url === 'string' ? prices.snapshot.url : null,
+    }
+    : null
   return {
     source: prices.source === 'custom' ? 'custom' : 'official',
     peak: prices.peak === true,
@@ -67,6 +76,7 @@ function aiPrices(prices) {
     output: number(prices.output),
     hit: prices.hit === null || prices.hit === undefined ? null : number(prices.hit),
     note: typeof prices.note === 'string' && prices.note !== '' ? prices.note : null,
+    snapshot,
   }
 }
 

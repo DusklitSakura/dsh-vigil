@@ -64,7 +64,7 @@ function degradedIntegrity(message, version, pluginDir) {
  * Each subsystem degrades independently; the caller swaps the generation only
  * after everything that can be built has been built.
  * @param {unknown} plain plain config snapshot
- * @param {{ logger: any, version: string, isDisabled: () => boolean, pluginDir: string, hostCwd?: string, approval?: any, acquireAudit?: (config: any, logger: any) => any, getLlm?: () => any, aiSaveCache?: (payload: object) => void }} deps
+ * @param {{ logger: any, version: string, isDisabled: () => boolean, pluginDir: string, hostCwd?: string, approval?: any, acquireAudit?: (config: any, logger: any) => any, getLlm?: () => any, aiSaveCache?: (payload: object) => void, getPricingSnapshot?: () => any, getPricingSync?: () => any }} deps
  * @returns {Promise<any>}
  */
 export async function buildRuntime(plain, deps) {
@@ -116,6 +116,9 @@ export async function buildRuntime(plain, deps) {
     logger,
     getLlm: deps.getLlm,
     locale: config.locale === 'en' ? 'en' : config.locale === 'zh' ? 'zh' : (/^zh/i.test(process.env.LANG ?? '') ? 'zh' : 'en'),
+    /** Online official price table (see `./pricing-sync.js`); absent = bundled table. */
+    getPricingSnapshot: deps.getPricingSnapshot,
+    getPricingSync: deps.getPricingSync,
     /** Optional: persist the complete AI result into the install-audit cache. */
     saveCache: typeof deps.aiSaveCache === 'function' ? deps.aiSaveCache : undefined,
   })

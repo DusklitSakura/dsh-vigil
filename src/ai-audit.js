@@ -551,6 +551,8 @@ function safeFileName(value) {
  *   locale?: 'zh'|'en'|'auto',
  *   readMeta?: (dir: string) => { name: string, version: string },
  *   saveCache?: (payload: object) => void,
+ *   getPricingSnapshot?: () => any,
+ *   getPricingSync?: () => any,
  * }} options
  */
 export function createAiAudit(options) {
@@ -559,6 +561,10 @@ export function createAiAudit(options) {
   const audit = options.audit
   const logger = options.logger
   const getLlm = typeof options.getLlm === 'function' ? options.getLlm : () => null
+  // Online official price table (see `./pricing-sync.js`). Both hooks are
+  // optional: without them the built-in OFFICIAL_PRICES table is used.
+  const getPricingSnapshot = typeof options.getPricingSnapshot === 'function' ? options.getPricingSnapshot : () => null
+  const getPricingSync = typeof options.getPricingSync === 'function' ? options.getPricingSync : null
   const readMeta = typeof options.readMeta === 'function' ? options.readMeta : readPluginMeta
   const state = {
     status: /** @type {'idle'|'running'|'done'|'error'|'deferred'} */ ('idle'),
@@ -610,9 +616,56 @@ export function createAiAudit(options) {
     }
   }
 
+  /**
+   * Optional online price-table snapshot plus its provenance. The sync is
+   * advisory: when it is unavailable the audit prices from the bundled table,
+   * so a network failure never fails an estimate or a paid run.
+   * @returns {{ snapshot: any, fetchedAt: string|null, url: string|null }|null}
+   */
+  function pricingSnapshotArgument() {
+    let raw = null
+    try {
+      raw = getPricingSnapshot()
+    } catch {
+      return null
+    }
+    if (!raw || typeof raw !== 'object') return null
+    let meta = null
+    try {
+      meta = getPricingSync ? getPricingSync() : null
+    } catch {
+      meta = null
+    }
+    return {
+      snapshot: raw,
+      fetchedAt: typeof meta?.fetchedAt === 'string' ? meta.fetchedAt : null,
+      url: typeof meta?.url === 'string' ? meta.url : null,
+    }
+  }
+
+  /** Bounded online price-sync status for the settings card and the feed. */
+  function pricingSyncStatus() {
+    if (typeof getPricingSync !== 'function') return null
+    let status = null
+    try {
+      status = getPricingSync()
+    } catch {
+      return null
+    }
+    if (!status || typeof status !== 'object') return null
+    return {
+      enabled: status.enabled !== false,
+      source: status.source === 'remote' ? 'remote' : 'bundled',
+      fetchedAt: typeof status.fetchedAt === 'string' ? status.fetchedAt : null,
+      url: typeof status.url === 'string' ? status.url : null,
+      error: typeof status.error === 'string' && status.error !== '' ? status.error : null,
+      stale: status.stale === true,
+    }
+  }
+
   /** Full official/custom pricing detail for one model at one instant. */
   function pricingFor(model, at) {
-    return resolvePricing(config, model ?? configuredModel(), at ?? new Date())
+    return resolvePricing(config, model ?? configuredModel(), at ?? new Date(), pricingSnapshotArgument())
   }
 
   /** Model catalogue for the settings/OOBE pickers. */
@@ -1044,6 +1097,12 @@ export function createAiAudit(options) {
        * for "now" so the settings card can already show official/custom.
        */
       prices: last?.prices ?? pricingFor(configuredModel(), new Date()),
+      /**
+       * Online price-table sync state: `source` is `remote` when a downloaded
+       * table is in use, `bundled` when the built-in fallback is active.
+       * `error` is shown by the settings card; it never fails an audit.
+       */
+      pricingSync: pricingSyncStatus(),
       maxFiles: Number(aiConfig()?.maxFiles) || 80,
       maxBytes: Number(aiConfig()?.maxBytes) || 262144,
       status: state.status,

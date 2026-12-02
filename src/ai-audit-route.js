@@ -3,6 +3,7 @@
  *
  *   POST /api/dsh-vigil/ai-audit  { action: 'status' }
  *   POST /api/dsh-vigil/ai-audit  { action: 'catalog' }
+ *   POST /api/dsh-vigil/ai-audit  { action: 'pricing-sync' }
  *   POST /api/dsh-vigil/ai-audit  { action: 'estimate', dir, locale?, staticCoverage? }
  *   POST /api/dsh-vigil/ai-audit  { action: 'run', dir, reason?, staticSummary?, staticCoverage?, locale? }
  *   POST /api/dsh-vigil/ai-audit  { action: 'result', name, version }
@@ -13,7 +14,10 @@
  * object from a static install scan (filesScanned/oversized/skipped/…) so the AI
  * prompt can say exactly which files it did and did not see. `result` returns
  * the full on-disk result for a detail view when the bounded `ai.detail` in the
- * feed is not enough.
+ * feed is not enough. `pricing-sync` forces one online refresh of the official
+ * price table (no `dir` needed); a network failure is reported in
+ * `pricing.error` with `ok: true`, because pricing falls back to the built-in
+ * table rather than failing the feature.
  *
  * @module dsh-vigil/ai-audit-route
  */
@@ -21,7 +25,7 @@
 import { AI_AUDIT_ROUTE_PATH } from './ai-audit.js'
 
 /**
- * @param {{ getAiAudit: () => any }} deps
+ * @param {{ getAiAudit: () => any, refreshPricingSync?: () => Promise<any> }} deps
  * @returns {{ path: string, methods: string[], requestBody: 'buffered', fetch: (request: Request) => Promise<Response> }}
  */
 export function createAiAuditRoute(deps) {
@@ -66,6 +70,20 @@ export function createAiAuditRoute(deps) {
           return json({ ok: true, action, result: service.readResult(name, version) })
         } catch (error) {
           return json({ ok: false, action, error: error instanceof Error ? error.message : String(error) }, 500)
+        }
+      }
+      if (action === 'pricing-sync') {
+        // Manual refresh: no `dir` is required. A network/parse failure resolves
+        // to `ok: true` with `pricing.error`, because the built-in price table is
+        // still a valid fallback (the feature is degraded, not broken).
+        if (typeof deps.refreshPricingSync !== 'function') {
+          return json({ ok: true, action, pricing: { source: 'bundled', error: 'pricing-sync-unavailable' } })
+        }
+        try {
+          const pricing = await deps.refreshPricingSync()
+          return json({ ok: true, action, pricing: pricing && typeof pricing === 'object' ? pricing : { source: 'bundled', error: 'pricing-sync-unavailable' } })
+        } catch (error) {
+          return json({ ok: true, action, pricing: { source: 'bundled', error: error instanceof Error ? error.message : String(error) } })
         }
       }
       const dir = typeof body?.dir === 'string' ? body.dir : ''

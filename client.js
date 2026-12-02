@@ -464,6 +464,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditPricingOffpeak: '空闲',
       aiAuditPricingCustomOnly: '仅自定义模式使用',
       aiAuditPricingSourceOfficial: '官方价',
+      aiPricingSync: '同步官方价',
+      aiPricingSyncBusy: '同步中…',
+      aiPricingSynced: '官方价已同步 · {when}',
+      aiPricingBundled: '官方价：内置快照',
+      aiPricingSyncDone: '已同步官方价',
+      aiPricingSyncFailed: '同步官方价失败',
       aiAuditPricingSourceCustom: '自定义价',
       aiAuditPricingCardLine: '{source} · {period} · 输入 ¥{input}/百万 · 输出 ¥{output}/百万',
       aiAuditPricingCardLineCustom: '{source} · 输入 ¥{input}/百万 · 输出 ¥{output}/百万',
@@ -980,6 +986,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditPricingOffpeak: 'off-peak',
       aiAuditPricingCustomOnly: 'Only used in custom mode',
       aiAuditPricingSourceOfficial: 'Official price',
+      aiPricingSync: 'Sync official prices',
+      aiPricingSyncBusy: 'Syncing…',
+      aiPricingSynced: 'Official prices synced · {when}',
+      aiPricingBundled: 'Official price: bundled snapshot',
+      aiPricingSyncDone: 'Official prices synced',
+      aiPricingSyncFailed: 'Failed to sync official prices',
       aiAuditPricingSourceCustom: 'Custom price',
       aiAuditPricingCardLine: '{source} · {period} · input ¥{input}/1M · output ¥{output}/1M',
       aiAuditPricingCardLineCustom: '{source} · input ¥{input}/1M · output ¥{output}/1M',
@@ -4277,9 +4289,58 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             .replace('{output}', formatPriceValue(feedPrices.output))
         })()
         : ''
+      const [syncBusy, setSyncBusy] = React.useState(false)
+      const [syncMessage, setSyncMessage] = React.useState(null)
+      const pricingSync = state.pricingSync
+        ?? feedPrices?.snapshot
+        ?? null
+      const syncLine = pricingSync
+        ? (pricingSync.source === 'remote' && typeof pricingSync.fetchedAt === 'string'
+          ? t('aiPricingSynced').replace('{when}', formatWhen(pricingSync.fetchedAt))
+          : t('aiPricingBundled'))
+        : ''
+      const syncOfficial = () => {
+        if (syncBusy) return
+        setSyncBusy(true)
+        setSyncMessage(null)
+        void (async () => {
+          try {
+            const response = await fetch(AI_AUDIT_PATH, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ action: 'pricing-sync' }),
+            })
+            const payload = await response.json().catch(() => null)
+            if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+            const pricing = payload.pricing ?? {}
+            setSyncMessage(pricing.error
+              ? `${t('aiPricingSyncFailed')}：${String(pricing.error)}`
+              : t('aiPricingSyncDone'))
+            await refreshFeed()
+          } catch (error) {
+            setSyncMessage(`${t('aiPricingSyncFailed')}：${error instanceof Error ? error.message : String(error)}`)
+          } finally {
+            setSyncBusy(false)
+          }
+        })()
+      }
       return [
         pricesLine !== ''
           ? h('p', { key: 'ai-audit-prices', className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line' }, pricesLine)
+          : null,
+        syncLine !== ''
+          ? h('div', { key: 'ai-audit-sync', className: 'dsh-vigil-card-actions' },
+            h('span', { className: 'dsh-vigil-meta' }, syncLine),
+            pricingSync?.enabled === false
+              ? null
+              : h('button', {
+                type: 'button',
+                className: 'dsh-vigil-button',
+                disabled: syncBusy,
+                onClick: syncOfficial,
+              }, syncBusy ? t('aiPricingSyncBusy') : t('aiPricingSync')),
+            syncMessage ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, syncMessage) : null)
           : null,
         state.last
           ? h('div', { key: 'ai-audit-actions', className: 'dsh-vigil-card-actions' },

@@ -162,21 +162,64 @@ export function priceSeriesFor(model) {
 }
 
 /**
+ * Validate one series table loaded from a remote snapshot. The accepted shape is
+ * exactly the `OFFICIAL_PRICES[series]` shape; anything else is ignored so a
+ * stale/corrupt cache cannot silently bill a wrong number.
+ * @param {any} table
+ * @returns {{ cachedInput: number[], input: number[], output: number[] }|null}
+ */
+function usableSnapshotTable(table) {
+  if (!table || typeof table !== 'object') return null
+  /** @type {Record<string, number[]>} */
+  const out = {}
+  for (const key of ['cachedInput', 'input', 'output']) {
+    const pair = table[key]
+    if (!Array.isArray(pair) || pair.length < 2) return null
+    const offpeak = Number(pair[0])
+    const peak = Number(pair[1])
+    if (!Number.isFinite(offpeak) || !Number.isFinite(peak)) return null
+    if (!(offpeak > 0 && peak > offpeak && peak <= 1000)) return null
+    out[key] = [offpeak, peak]
+  }
+  return /** @type {{ cachedInput: number[], input: number[], output: number[] }} */ (out)
+}
+
+/**
+ * Normalize the optional fourth {@link resolvePricing} argument. It accepts
+ * `createPricingSync().current().snapshot` (the raw price table) or a bundle
+ * `{ snapshot, fetchedAt, url }` carrying the provenance for the detail field.
+ * @param {any} value
+ * @returns {{ table: any, fetchedAt: string|null, url: string|null }|null}
+ */
+function normalizePricingSnapshot(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const table = value.snapshot && typeof value.snapshot === 'object' ? value.snapshot : value
+  if (!table || typeof table !== 'object') return null
+  return {
+    table,
+    fetchedAt: typeof value.fetchedAt === 'string' && value.fetchedAt !== '' ? value.fetchedAt : null,
+    url: typeof value.url === 'string' && value.url !== '' ? value.url : null,
+  }
+}
+
+/**
  * Official price detail for one model at one instant.
  * @param {unknown} model
  * @param {Date|string|number} [at]
+ * @param {any} [seriesTable] optional remote snapshot series table (validated by
+ *   {@link resolvePricing}); `null`/absent uses {@link OFFICIAL_PRICES}.
  * @returns {{
  *   hit: number, input: number, output: number, peak: boolean,
  *   currency: 'CNY', unit: 'per1M', model: string, series: 'flash'|'pro', matched: boolean,
  *   at: string|null,
  * }}
  */
-export function officialPriceFor(model, at = new Date()) {
+export function officialPriceFor(model, at = new Date(), seriesTable = null) {
   const parts = beijingParts(at)
   const peak = isPeakAt(at)
   const index = peak ? 1 : 0
   const { series, matched } = priceSeriesFor(model)
-  const table = OFFICIAL_PRICES[series]
+  const table = seriesTable ?? OFFICIAL_PRICES[series]
   return {
     hit: table.cachedInput[index],
     input: table.input[index],
@@ -201,19 +244,24 @@ function priceNumber(value) {
  * Resolve the effective pricing for one model at one instant.
  *
  * `aiAudit.pricing.mode === 'custom'` uses the legacy manual `aiAudit.prices`
- * fields (0 means "not filled in"); every other value uses the built-in
- * official table.
+ * fields (0 means "not filled in"); every other value uses the official table.
+ * The optional fourth argument is the online-sync snapshot: when it carries a
+ * valid series table that table wins over {@link OFFICIAL_PRICES}; the detail
+ * says whether the remote snapshot or the bundled fallback was used.
  * @param {any} config resolved plugin configuration
  * @param {unknown} model resolved model id ('' when unknown)
  * @param {Date|string|number} [at]
+ * @param {any} [snapshot] optional online-sync snapshot (raw table or
+ *   `{ snapshot, fetchedAt, url }`; see `./pricing-sync.js`)
  * @returns {{
  *   source: 'official'|'custom', mode: 'official'|'custom',
  *   input: number, output: number, hit: number|null, peak: boolean,
  *   currency: 'CNY', unit: 'per1M', model: string,
  *   series?: 'flash'|'pro', matched: boolean, at: string|null, note?: string,
+ *   snapshot: { source: 'remote'|'bundled', fetchedAt: string|null, url: string|null },
  * }}
  */
-export function resolvePricing(config, model, at = new Date()) {
+export function resolvePricing(config, model, at = new Date(), snapshot = null) {
   const parts = beijingParts(at)
   const configuredMode = config?.aiAudit?.pricing?.mode
   if (configuredMode === 'custom') {
@@ -234,16 +282,25 @@ export function resolvePricing(config, model, at = new Date()) {
       model: String(model ?? ''),
       matched: true,
       at: parts ? parts.at : null,
+      // Custom pricing never consults the official table (remote or bundled).
+      snapshot: { source: 'bundled', fetchedAt: null, url: null },
     }
     if (input === 0 && output === 0) detail.note = '自定义单价未填写（0 表示未填），无法估算金额'
     return detail
   }
-  const official = officialPriceFor(model, at)
+  const resolved = normalizePricingSnapshot(snapshot)
+  const { series } = priceSeriesFor(model)
+  const remoteTable = resolved ? usableSnapshotTable(resolved.table?.[series]) : null
+  const official = officialPriceFor(model, at, remoteTable)
   /** @type {any} */
   const detail = {
     source: 'official',
     mode: 'official',
     ...official,
+    /** Which price table was actually used for this estimate. */
+    snapshot: remoteTable
+      ? { source: 'remote', fetchedAt: resolved?.fetchedAt ?? null, url: resolved?.url ?? null }
+      : { source: 'bundled', fetchedAt: null, url: null },
   }
   if (!official.matched) detail.note = '未识别模型，按 DeepSeek Flash 官方价估算'
   return detail

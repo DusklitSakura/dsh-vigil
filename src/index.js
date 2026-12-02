@@ -52,6 +52,7 @@ import {
 import { killSwitchState, resolveConfig } from './config.js'
 import { Config } from './config-schema.js'
 import { configFingerprint, snapshotConfig } from './live-config.js'
+import { createPricingSync } from './pricing-sync.js'
 import { registerTools } from './tools.js'
 import { getRulePack } from './rules/pack.js'
 import { DEFAULT_APPROVAL_TIMEOUT_MS, readJson, resolvePath, truncate } from './util.js'
@@ -240,6 +241,55 @@ export async function apply(ctx, config) {
   const routes = createRouteRegistry({ logger })
 
   const snapshot = () => snapshotConfig(config)
+  /**
+   * Online DeepSeek price table (docs Markdown → parsed table → disk cache).
+   * Created once: `enabled`/`intervalHours` are getters over the live config so
+   * a Settings save takes effect without a reload and without dropping the good
+   * in-memory snapshot. The cache file path comes from the initial config
+   * snapshot because the state directory does not move.
+   * @type {ReturnType<typeof createPricingSync>|null}
+   */
+  const pricingSync = (() => {
+    try {
+      const resolved = resolveConfig(snapshot()).config
+      return createPricingSync({
+        file: resolved.paths.pricingSnapshotFile,
+        enabled: () => snapshotConfig(config).aiAudit?.pricing?.sync !== false,
+        intervalHours: () => Number(snapshotConfig(config).aiAudit?.pricing?.syncIntervalHours) || 24,
+        logger,
+      })
+    } catch (error) {
+      logger.warn(`[dsh-vigil] 官方价目表同步初始化失败，继续使用内置价目表：${String(error)}`)
+      return null
+    }
+  })()
+  /** Raw price table for `resolvePricing`; `null` keeps the bundled table. */
+  const getPricingSnapshot = () => {
+    try {
+      return pricingSync?.current().snapshot ?? null
+    } catch {
+      return null
+    }
+  }
+  /** Bounded sync status for the settings card, feed and route. */
+  const getPricingSync = () => {
+    try {
+      return pricingSync?.status() ?? null
+    } catch {
+      return null
+    }
+  }
+  /**
+   * Warm the price cache in the background. Only when the paid AI audit is on:
+   * it is the only consumer, so an installation that never enabled it stays
+   * offline (the manual `pricing-sync` action still works on demand).
+   * @returns {void}
+   */
+  const warmPricingSync = () => {
+    if (!pricingSync) return
+    if (snapshot().aiAudit?.enabled !== true) return
+    pricingSync.refresh().catch(() => {})
+  }
   const isDisabled = () => Boolean(runtime) && killSwitchState(runtime.config, { existsSync }).active
   const acquireAudit = (nextConfig, logger) => acquireAuditLog(nextConfig, logger)
   // One queue for the plugin lifetime: pending 允许/拒绝 answers must survive a
@@ -449,7 +499,7 @@ export async function apply(ctx, config) {
     }
     refreshing = (async () => {
       try {
-        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), aiSaveCache: saveAiAuditCache })
+        const next = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), getPricingSnapshot, getPricingSync, aiSaveCache: saveAiAuditCache })
         const previous = runtime
         // Canary: a bait file under the state dir whose token is watched in
         // outbound requests. Planted per generation so the token rotates.
@@ -503,6 +553,9 @@ export async function apply(ctx, config) {
         })
         scheduleSageProvision()
         scheduleSageUpdate()
+        // A config save may have enabled the AI audit or the price sync: warm
+        // the cache now (TTL-guarded), so the next estimate already uses it.
+        warmPricingSync()
         if (previous?.quarantine && previous.quarantine !== runtime.quarantine) {
           // The old facade only closes over config; nothing to release.
         }
@@ -773,7 +826,11 @@ export async function apply(ctx, config) {
   // Initial generation. It must exist before the wrappers below can run.
   // Keep every dependency the refresh path passes: a missing dep here leaves
   // optional features (AI audit) dead until the next config-driven rebuild.
-  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), aiSaveCache: saveAiAuditCache })
+  runtime = await buildRuntime(snapshot(), { logger, version, isDisabled, acquireAudit, approval: approvalQueue, pluginDir: PLUGIN_DIR, hostCwd, getLlm: () => getService(ctx, 'llm'), getPricingSnapshot, getPricingSync, aiSaveCache: saveAiAuditCache })
+
+  // Activation warm-up: refresh the online price cache in the background when
+  // the paid audit is enabled (never blocks activation, never throws).
+  warmPricingSync()
 
   const hookWrapper = async (exec, next) => {
     ensureFresh()
@@ -886,6 +943,8 @@ export async function apply(ctx, config) {
         rebuild: reason => rebuild(reason),
         getRulesUpdateState: () => rulesUpdateState,
         runRulesUpdate,
+        /** Manual `pricing-sync` action: force one online price-table refresh. */
+        refreshPricingSync: () => pricingSync?.refresh({ force: true }),
       }
       return routes.attach(connection, deps)
     }
