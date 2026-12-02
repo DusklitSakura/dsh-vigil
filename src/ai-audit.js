@@ -287,9 +287,13 @@ export function createAiAudit(options) {
       for (const group of Array.isArray(list) ? list : []) {
         const id = typeof group?.id === 'string' ? group.id : ''
         if (id === '') continue
-        const models = typeof llm.listModels === 'function' ? await llm.listModels(id).catch(() => []) : []
+        const models = (() => {
+          const fromService = typeof llm.listModels === 'function' ? llm.listModels(id) : null
+          if (!fromService || typeof fromService.then !== 'function') return group?.models ?? []
+          return fromService.then(list => (Array.isArray(list) && list.length > 0 ? list : (Array.isArray(group?.models) ? group.models : []))).catch(() => (Array.isArray(group?.models) ? group.models : []))
+        })()
         const entries = []
-        for (const model of Array.isArray(models) ? models : []) {
+        for (const model of await Promise.resolve(models)) {
           const modelId = typeof model?.id === 'string' ? model.id : ''
           if (modelId === '') continue
           let efforts = []
@@ -320,12 +324,31 @@ export function createAiAudit(options) {
     let model = String(aiConfig()?.model ?? '')
     let effort = String(aiConfig()?.effort ?? '')
     if (provider === '' || model === '') {
+      // `listProviders()` only describes routes; the model catalogue is a
+      // separate `listModels(provider)` call. Older fake/llm shapes may inline
+      // `models` on the provider entry, so keep that as a fallback.
       const list = typeof llm.listProviders === 'function' ? await llm.listProviders() : []
-      const group = (Array.isArray(list) ? list : []).find(item => Array.isArray(item?.models) && item.models.length > 0)
-      if (!group) throw new Error('没有可用的模型：请先在 DSH 设置里配置模型与凭据')
-      provider = String(group.id ?? '')
-      const first = group.models.find(item => typeof item?.id === 'string')
-      model = String(first?.id ?? '')
+      const groups = Array.isArray(list) ? list : []
+      let found = null
+      for (const item of groups) {
+        const id = typeof item === 'string'
+          ? item
+          : typeof item?.id === 'string' ? item.id : typeof item?.provider === 'string' ? item.provider : ''
+        if (id === '') continue
+        let models = []
+        if (typeof llm.listModels === 'function') {
+          try { models = await llm.listModels(id) } catch { models = [] }
+        }
+        if (!Array.isArray(models) || models.length === 0) models = Array.isArray(item?.models) ? item.models : []
+        const first = models.find(entry => typeof entry?.id === 'string' && entry.id !== '')
+        if (first) {
+          found = { provider: id, model: String(first.id) }
+          break
+        }
+      }
+      if (!found) throw new Error('没有可用的模型：请先在 DSH 设置里配置模型与凭据')
+      provider = found.provider
+      model = found.model
     }
     if (provider === '' || model === '') throw new Error('没有可用的模型：请先配置 provider/model')
     if (effort !== '') {

@@ -117,6 +117,42 @@ test('ai audit: run uses the llm service, records usage/cost and persists the re
   }
 })
 
+test('ai audit: discovers a model through listModels when no route is configured', async () => {
+  const root = tempDir()
+  const state = tempDir()
+  try {
+    const dir = join(root, 'demo')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'demo', version: '1.0.0' }))
+    writeFileSync(join(dir, 'index.js'), 'export function apply() {}')
+    const service = createAiAudit({
+      config: { aiAudit: { enabled: true, when: 'always' } },
+      paths: { stateDir: state, aiAuditDir: join(state, 'ai-audit') },
+      locale: 'zh',
+      getLlm: () => ({
+        listProviders: async () => [{ id: 'deepseek-account', name: 'DeepSeek' }],
+        listModels: async provider => (provider === 'deepseek-account' ? [{ id: 'deepseek-v4-flash', name: 'Flash' }] : []),
+        resolveModelInfo: async () => ({ reasoning: { efforts: [] } }),
+        prepareCall: async () => ({
+          config: {},
+          stream: async function* () {
+            yield { type: 'text-delta', text: '{"risk":"low","summary":"ok","findings":[],"limitations":""}' }
+            yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          },
+        }),
+      }),
+    })
+    const result = await service.run({ dir })
+    assert.equal(result.model.provider, 'deepseek-account')
+    assert.equal(result.model.model, 'deepseek-v4-flash')
+    assert.equal(result.result.risk, 'low')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
 test('ai audit: auto-run decision, deferred queue and config defaults', () => {
   const state = tempDir()
   try {
