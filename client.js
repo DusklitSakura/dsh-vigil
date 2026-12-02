@@ -5656,6 +5656,28 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const audits = Array.isArray(feed?.installAudits) ? feed.installAudits : []
       const latest = new Map()
       for (const audit of audits) latest.set(audit.name, audit)
+      // The feed attaches `ai` to install-audit records only. Plugins without a
+      // static audit entry (fresh baseline after a restart/update) still have a
+      // stored AI result, so fall back to the AI history by name@version; this
+      // is what made "全部 AI 审计" look successful but display nothing.
+      const aiRecent = Array.isArray(feed?.aiAudit?.recent) ? feed.aiAudit.recent : []
+      const aiFor = row => {
+        if (row?.ai && typeof row.ai === 'object') return row.ai
+        const match = aiRecent.find(item => item?.plugin?.name === row?.name
+          && String(item?.plugin?.version ?? '') === String(row?.version ?? ''))
+        if (!match) return null
+        return {
+          risk: match.risk,
+          summary: match.summary,
+          findings: Array.isArray(match.detail?.findings) ? match.detail.findings.length : Number(match.findings) || 0,
+          cost: match.cost ?? null,
+          at: match.at ?? null,
+          tokens: match.tokens ?? null,
+          model: match.model ?? null,
+          fingerprint: match.fingerprint ?? null,
+          detail: match.detail ?? null,
+        }
+      }
       const rows = installed.length > 0
         ? installed.map(row => latest.get(row.name) ?? { name: row.name, version: row.version, profile: row.profile, dir: row.dir, unscanned: true, top: [] })
         : audits
@@ -5814,14 +5836,17 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           h('p', { className: 'dsh-vigil-meta dsh-vigil-install-spend' }, spendText),
           rows.length === 0
             ? h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('dockSummaryEmpty'))
-            : h('ul', { className: 'dsh-vigil-install-list' }, rows.map(row => h(InstallAuditRow, {
-              key: `${row.profile ?? ''}-${row.name}`,
-              audit: row,
-              t,
-              busy: scanBusy || aiBusy,
-              onRescan: audit => onScan({ target: audit.name }),
-              onAiAudit: finding => runAiAudit(row, finding),
-            }))),
+            : h('ul', { className: 'dsh-vigil-install-list' }, rows.map(row => {
+              const ai = aiFor(row)
+              return h(InstallAuditRow, {
+                key: `${row.profile ?? ''}-${row.name}`,
+                audit: ai ? { ...row, ai } : row,
+                t,
+                busy: scanBusy || aiBusy,
+                onRescan: audit => onScan({ target: audit.name }),
+                onAiAudit: finding => runAiAudit(row, finding),
+              })
+            })),
         ),
       )
     }
