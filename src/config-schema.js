@@ -165,9 +165,12 @@ function buildSchema(schema) {
     provider: text('').volatile(),
     model: text('').volatile(),
     effort: text('').volatile(),
+    pricing: schema.object({
+      mode: text('official').volatile().description('official 使用内置 DeepSeek 官方价目表并按北京时间自动选择峰谷价；custom 使用下方自定义单价'),
+    }),
     prices: schema.object({
-      input: count(0).volatile().description('输入价格（每 100 万 token，0 = 不显示金额）'),
-      output: count(0).volatile().description('输出价格（每 100 万 token）'),
+      input: count(0).volatile().description('自定义输入单价（元/百万 token，仅 custom 模式，0 = 未填）'),
+      output: count(0).volatile().description('自定义输出单价（元/百万 token，仅 custom 模式，0 = 未填）'),
     }),
     offpeak: schema.object({
       start: text('00:30').volatile().description('低价时段开始（本地时间 HH:MM）'),

@@ -5,6 +5,15 @@
  * model call when the user opted in. It never runs plugin code: only text
  * files are read, bounded by `aiAudit.maxFiles` / `aiAudit.maxBytes`.
  *
+ * Money is resolved automatically (see `./pricing.js`): the built-in DeepSeek
+ * official CNY table, selected by model family and the current Beijing
+ * peak/off-peak window, unless `aiAudit.pricing.mode` is `custom`.
+ *
+ * Coverage is part of the prompt: package entry files are read first (with a
+ * larger head+tail character budget), `lib`/`dist`/`build` are collected, and
+ * every file that was NOT included is listed so the model cannot claim "the
+ * static scan missed lib/index.js" when it did not.
+ *
  * The call goes through `ctx.get('llm')` (the same service the session
  * navigator plugin uses):
  *   llm.listProviders() / listModels(provider) / resolveModelInfo(p, m)
@@ -14,8 +23,9 @@
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
-import { basename, extname, join, relative } from 'node:path'
-import { fingerprintDirectory, FINGERPRINT_SKIPPED_DIRECTORIES } from './audit/fingerprint.js'
+import { basename, extname, join, posix, relative } from 'node:path'
+import { fingerprintDirectory } from './audit/fingerprint.js'
+import { estimateCostDetail, resolvePricing } from './pricing.js'
 import { atomicWriteJson, nowIso, readJson, truncate } from './util.js'
 
 /** Authenticated browser fetch path for AI-audit actions. */
@@ -26,9 +36,24 @@ const TEXT_EXTENSIONS = new Set(['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '
 /** Fixed prompt/output budget added to the per-file estimate. */
 const PROMPT_OVERHEAD_TOKENS = 900
 const DEFAULT_OUTPUT_TOKENS = 1400
-const MAX_FILE_CHARS = 8000
+/** Per-file character ceiling for an ordinary source file. */
+const MAX_FILE_CHARS = 40000
+/** Per-file character ceiling for a package entry (main/module/exports/bin). */
+const ENTRY_FILE_CHARS = 120000
+/** Fraction of the character ceiling kept from the file head (rest is the tail). */
+const TRUNCATE_HEAD_RATIO = 0.8
+/** Cap on not-included files recorded in `sources.skipped` (feeds coverage text). */
+const MAX_SKIPPED_SOURCES = 20
+/** Text files above this raw size are not read at all (recorded as oversized). */
+const MAX_RAW_SOURCE_BYTES = 4 * 1024 * 1024
 const MAX_FINDINGS = 40
 const RUN_TIMEOUT_MS = 120_000
+/**
+ * Directories never traversed when collecting model sources. Build output
+ * (`lib`, `dist`, `build`) is NOT skipped: the code that actually runs is what
+ * the reviewer needs to see. Only dependencies and VCS internals are noise.
+ */
+export const AI_SOURCE_SKIPPED_DIRECTORIES = Object.freeze(['node_modules', '.git', '.svn'])
 
 /**
  * Whether a wall-clock time falls inside the configured low-price window.
@@ -76,44 +101,217 @@ export function estimateCost(inputTokens, outputTokens, prices) {
 }
 
 /**
+ * Normalize one package-declared entry path (`main`/`module`/`exports`/`bin`)
+ * into a POSIX relative path, or `null` when it does not name a file inside the
+ * package tree (bare specifiers, URLs, absolute paths and `..` escapes).
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+function normalizeEntryRel(value) {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (trimmed === '' || trimmed.startsWith('#') || trimmed.startsWith('/') || trimmed.includes(':')) return null
+  const rel = posix.normalize(trimmed.replace(/\\/g, '/').replace(/^\.\//, ''))
+  if (rel === '' || rel === '.' || rel.startsWith('..')) return null
+  return rel
+}
+
+/**
+ * Every entry file declared by package.json: `main`, `module`, `exports`, `bin`.
+ * A missing or malformed manifest simply yields no entries; the tree walk still
+ * collects sources, so an unreadable package.json never blocks the audit.
+ * @param {string} dir
+ * @returns {string[]}
+ */
+function collectPackageEntryPaths(dir) {
+  /** @type {Set<string>} */
+  const out = new Set()
+  const visit = value => {
+    if (typeof value === 'string') {
+      const rel = normalizeEntryRel(value)
+      if (rel !== null) out.add(rel)
+      return
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item)
+      return
+    }
+    if (value && typeof value === 'object') {
+      for (const item of Object.values(value)) visit(item)
+    }
+  }
+  try {
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    if (manifest && typeof manifest === 'object') {
+      visit(manifest.main)
+      visit(manifest.module)
+      visit(manifest.exports)
+      visit(manifest.bin)
+    }
+  } catch {
+    // No readable manifest: no declared entries; the walk below still runs.
+  }
+  return [...out]
+}
+
+/**
+ * Clip source text to a character ceiling, keeping the head and the tail.
+ *
+ * The head is 80% of the budget so imports, exports and the top-level setup stay
+ * visible; the tail keeps the last 20% so a payload appended at the end of an
+ * otherwise boring entry file is not silently hidden.
+ * @param {string} text
+ * @param {number} limit
+ * @returns {{ text: string, truncated: boolean }}
+ */
+function clipSourceText(text, limit) {
+  if (text.length <= limit) return { text, truncated: false }
+  const head = Math.max(1, Math.floor(limit * TRUNCATE_HEAD_RATIO))
+  const tail = Math.max(1, limit - head)
+  const omitted = text.length - limit
+  return {
+    text: `${text.slice(0, head)}\n…[truncated ${omitted} chars]…\n${text.slice(text.length - tail)}`,
+    truncated: true,
+  }
+}
+
+/**
+ * @typedef {{ path: string, text: string, truncated: boolean, entry: boolean, size: number }} SourceFile
+ * @typedef {{ path: string, size: number, reason: 'budget'|'binary'|'oversized' }} SkippedSource
+ * @typedef {{
+ *   files: SourceFile[],
+ *   filesSeen: number,
+ *   bytes: number,
+ *   truncated: boolean,
+ *   entries: string[],
+ *   skipped: SkippedSource[],
+ * }} CollectedSources
+ */
+
+/**
  * Read a bounded set of text sources from a plugin directory.
+ *
+ * Package entry files are read first (they are the code that actually runs) and
+ * may use a larger per-file character budget; every file is clipped
+ * head+tail rather than dropped. `lib`/`dist`/`build` are treated as payload and
+ * collected. Anything not included is reported in `skipped` so the prompt can
+ * tell the model what it did NOT see instead of letting it claim a file was
+ * "never scanned".
  * @param {string} dir
  * @param {{ maxFiles?: number, maxBytes?: number }} [limits]
- * @returns {{ files: Array<{ path: string, text: string }>, filesSeen: number, bytes: number, truncated: boolean }}
+ * @returns {CollectedSources}
  */
 export function collectSources(dir, limits = {}) {
-  const maxFiles = Math.max(1, Number(limits.maxFiles) || 80)
-  const maxBytes = Math.max(1024, Number(limits.maxBytes) || 262144)
+  const maxFiles = Math.max(1, Number(limits?.maxFiles) || 80)
+  const maxBytes = Math.max(1024, Number(limits?.maxBytes) || 262144)
+  /** @type {SourceFile[]} */
   const files = []
+  /** @type {SkippedSource[]} */
+  const skipped = []
+  const entries = typeof dir === 'string' && dir !== '' ? collectPackageEntryPaths(dir) : []
+  const entrySet = new Set(entries)
   let filesSeen = 0
   let bytes = 0
   let truncated = false
-  /** @type {string[]} */
-  const queue = [dir]
-  while (queue.length > 0 && !truncated) {
-    const current = /** @type {string} */ (queue.shift())
-    let entries
+
+  /** @param {string} path @param {number} size @param {'budget'|'binary'|'oversized'} reason */
+  const recordSkipped = (path, size, reason) => {
+    if (skipped.length >= MAX_SKIPPED_SOURCES) {
+      // The list is bounded on purpose: the prompt only needs a truthful
+      // sample, and `truncated` says the sample is not exhaustive.
+      truncated = true
+      return
+    }
+    skipped.push({ path, size: Number.isFinite(size) ? size : 0, reason })
+  }
+  /** Whether one more file of `size` bytes still fits both budgets. */
+  const fits = size => files.length < maxFiles && bytes + size <= maxBytes
+
+  /** @param {string} full @param {string} rel @param {import('node:fs').Stats} stat @param {number} charLimit @param {boolean} isEntry */
+  const readSource = (full, rel, stat, charLimit, isEntry) => {
+    if (stat.size > MAX_RAW_SOURCE_BYTES) {
+      recordSkipped(rel, stat.size, 'oversized')
+      truncated = true
+      return
+    }
+    let text
     try {
-      entries = readdirSync(current, { withFileTypes: true })
+      text = readFileSync(full, 'utf8')
+    } catch {
+      recordSkipped(rel, stat.size, 'binary')
+      return
+    }
+    if (text.includes('\u0000')) {
+      recordSkipped(rel, stat.size, 'binary')
+      return
+    }
+    const clipped = clipSourceText(text, charLimit)
+    if (clipped.truncated) truncated = true
+    files.push({ path: rel, text: clipped.text, truncated: clipped.truncated, entry: isEntry, size: stat.size })
+    bytes += stat.size
+  }
+
+  // 1) Declared entry files first: a file/byte budget must never push the code
+  // that actually runs out of the prompt.
+  for (const rel of entries) {
+    const full = join(dir, ...rel.split('/'))
+    let stat
+    try {
+      stat = lstatSync(full)
     } catch {
       continue
     }
-    for (const entry of entries) {
-      if (truncated) break
-      const full = join(current, entry.name)
-      if (entry.isDirectory()) {
-        // Same skip list as the content fingerprint, so both describe the same tree.
-        if (FINGERPRINT_SKIPPED_DIRECTORIES.includes(entry.name)) continue
+    if (!stat.isFile()) continue
+    filesSeen += 1
+    if (!fits(stat.size)) {
+      recordSkipped(rel, stat.size, 'budget')
+      truncated = true
+      continue
+    }
+    readSource(full, rel, stat, ENTRY_FILE_CHARS, true)
+  }
+
+  // 2) Walk the tree. Build output (lib/dist/build) is included; only VCS and
+  // dependency trees are skipped.
+  let visited = 0
+  /** @type {string[]} */
+  const queue = [dir]
+  while (queue.length > 0) {
+    if (visited > 20000) {
+      truncated = true
+      break
+    }
+    const current = /** @type {string} */ (queue.shift())
+    let children
+    try {
+      children = readdirSync(current, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    children.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0))
+    for (const child of children) {
+      visited += 1
+      const full = join(current, child.name)
+      if (child.isDirectory()) {
+        if (AI_SOURCE_SKIPPED_DIRECTORIES.includes(child.name)) continue
         queue.push(full)
         continue
       }
-      if (!entry.isFile()) continue
-      if (!TEXT_EXTENSIONS.has(extname(entry.name).toLowerCase())) continue
-      filesSeen += 1
-      if (files.length >= maxFiles) {
-        truncated = true
-        break
+      if (!child.isFile()) continue
+      const rel = relative(dir, full).split('\\').join('/')
+      if (entrySet.has(rel)) continue // already handled above
+      const extension = extname(child.name).toLowerCase()
+      if (!TEXT_EXTENSIONS.has(extension)) {
+        let size = 0
+        try {
+          size = lstatSync(full).size
+        } catch {
+          // size stays 0; the path is still reported as unseen
+        }
+        recordSkipped(rel, size, 'binary')
+        continue
       }
+      filesSeen += 1
       let stat
       try {
         stat = lstatSync(full)
@@ -121,23 +319,118 @@ export function collectSources(dir, limits = {}) {
         continue
       }
       if (!stat.isFile()) continue
-      if (bytes + stat.size > maxBytes) {
+      if (!fits(stat.size)) {
+        recordSkipped(rel, stat.size, 'budget')
         truncated = true
-        break
-      }
-      let text = ''
-      try {
-        text = readFileSync(full, 'utf8')
-      } catch {
         continue
       }
-      if (text.includes('\u0000')) continue
-      const clipped = text.length > MAX_FILE_CHARS ? `${text.slice(0, MAX_FILE_CHARS)}\n…（已截断）` : text
-      bytes += stat.size
-      files.push({ path: relative(dir, full).split('\\').join('/'), text: clipped })
+      readSource(full, rel, stat, MAX_FILE_CHARS, false)
     }
   }
-  return { files, filesSeen, bytes, truncated }
+  return { files, filesSeen, bytes, truncated, entries, skipped }
+}
+
+/**
+ * Normalize the optional structured static-scan coverage handed to the prompt.
+ * Accepts `{ static: … }`, `{ staticCoverage: … }` or the object itself.
+ * @param {any} coverage
+ * @returns {{ filesScanned: number|null, skipped: number|null, oversized: string[], truncated: boolean, ignoredDirectories: string[] }|null}
+ */
+function normalizeStaticCoverage(coverage) {
+  const source = coverage && typeof coverage === 'object'
+    ? (coverage.static && typeof coverage.static === 'object'
+      ? coverage.static
+      : (coverage.staticCoverage && typeof coverage.staticCoverage === 'object' ? coverage.staticCoverage : coverage))
+    : null
+  if (!source || typeof source !== 'object') return null
+  const strings = (value, limit = 20) => (Array.isArray(value)
+    ? value.filter(item => typeof item === 'string' && item.trim() !== '').map(item => item.trim()).slice(0, limit)
+    : [])
+  const toCount = value => (Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null)
+  const normalized = {
+    filesScanned: toCount(source.filesScanned),
+    skipped: toCount(source.skipped ?? source.filesSkipped),
+    oversized: strings(source.oversized),
+    truncated: source.truncated === true,
+    ignoredDirectories: strings(source.ignoredDirectories),
+  }
+  if (normalized.filesScanned === null && normalized.skipped === null
+    && normalized.oversized.length === 0 && normalized.ignoredDirectories.length === 0
+    && !normalized.truncated) {
+    return null
+  }
+  return normalized
+}
+
+/** Localized reason label for one not-included AI source. */
+function skipReasonLabel(reason, zh) {
+  if (reason === 'oversized') return zh ? '单文件超限' : 'oversized'
+  if (reason === 'binary') return zh ? '二进制/非文本' : 'binary/non-text'
+  return zh ? '超出预算' : 'budget'
+}
+
+/**
+ * The "audit scope" block: what the static scan covered, what the model can
+ * actually see, and what neither saw. This is the fix for the model claiming
+ * "the static scan did not scan lib/index.js" when in fact it did.
+ * @param {{ files: SourceFile[], entries: string[], skipped: SkippedSource[], truncated: boolean }} sources
+ * @param {ReturnType<typeof normalizeStaticCoverage>} staticCoverage
+ * @param {boolean} zh
+ * @returns {string}
+ */
+function scopeSection(sources, staticCoverage, zh) {
+  const files = sources.files
+  const entries = sources.entries
+  const skipped = sources.skipped
+  const lines = [zh ? '审计范围（这是覆盖说明，必须遵守）：' : 'Audit scope (coverage contract; must follow):']
+  if (staticCoverage) {
+    const scanned = staticCoverage.filesScanned === null
+      ? (zh ? '文件数未知' : 'unknown file count')
+      : (zh ? `已扫描 ${staticCoverage.filesScanned} 个文件` : `scanned ${staticCoverage.filesScanned} files`)
+    let line = zh ? `- 静态审计（静态扫描）：${scanned}` : `- Static scan: ${scanned}`
+    if (staticCoverage.skipped !== null) line += zh ? `，跳过 ${staticCoverage.skipped} 个文件` : `, ${staticCoverage.skipped} skipped`
+    if (staticCoverage.truncated) line += zh ? '，结果被截断' : ', result truncated'
+    lines.push(`${line}。`)
+    lines.push(staticCoverage.oversized.length > 0
+      ? (zh
+        ? `- 静态审计因超限未读取的文件：${staticCoverage.oversized.join('、')}。这些确实没被静态扫描看过。`
+        : `- Files the static scan skipped as oversized: ${staticCoverage.oversized.join(', ')}. These were genuinely not read by the static scan.`)
+      : (zh
+        ? '- 静态审计未报告超限/跳过文件。'
+        : '- The static scan reported no oversized/skipped files.'))
+    if (staticCoverage.ignoredDirectories.length > 0) {
+      lines.push(zh
+        ? `- 静态扫描从不进入的目录：${staticCoverage.ignoredDirectories.map(name => `${name}/`).join('、')}（入口在其中时代码未被读取）。`
+        : `- Directories the static scan never enters: ${staticCoverage.ignoredDirectories.map(name => `${name}/`).join(', ')} (an entry there was not read).`)
+    }
+  } else {
+    lines.push(zh
+      ? '- 静态审计（静态扫描）：未提供结构化覆盖清单，只能参考下面的静态审计摘要；摘要中提到的跳过/超限文件才算未被静态扫描。'
+      : '- Static scan: no structured coverage list was provided; only the static audit summary below is authoritative. Only files named there as skipped/oversized count as not statically scanned.')
+  }
+  if (entries.length > 0) {
+    lines.push(zh
+      ? `- package.json 声明的入口文件（已优先读取，超长时保留头尾）：${entries.join('、')}`
+      : `- package.json entry files (read first; head+tail kept when too long): ${entries.join(', ')}`)
+  }
+  const seen = files.map(file => `${file.path}${file.truncated ? '✂' : ''}`)
+  lines.push(zh
+    ? `- AI 本次实际看到的文件（共 ${files.length} 个，✂ 表示已截断）：${seen.length > 0 ? seen.join('、') : '无'}`
+    : `- Files the AI actually saw (${files.length}; ✂ = truncated): ${seen.length > 0 ? seen.join(', ') : 'none'}`)
+  if (skipped.length > 0) {
+    const sample = skipped.map(item => `${item.path}（${skipReasonLabel(item.reason, zh)}）`).join(zh ? '、' : ', ')
+    lines.push(zh
+      ? `- AI 未纳入的文件（共 ${skipped.length} 个，最多列 20 个）：${sample}`
+      : `- Files the AI did not receive (${skipped.length}, at most 20 listed): ${sample}`)
+  } else if (sources.truncated) {
+    lines.push(zh ? '- AI 未纳入的清单不完整（读取被截断）。' : '- The list of files the AI did not receive is incomplete (collection truncated).')
+  } else {
+    lines.push(zh ? '- AI 未纳入的文件：无。' : '- Files the AI did not receive: none.')
+  }
+  lines.push(zh
+    ? '- 判断规则：只有当某文件出现在上面的“静态跳过”或“AI 未纳入”清单里，才可以说它没有被扫描；不要凭空声称“静态扫描没扫 X”。你没有实际看到的代码不要推断，无法判断的内容只能写进 limitations。'
+    : '- Rule: claim a file was not scanned only when it appears in the "static skipped" or "AI did not receive" lists above; never assert "the static scan missed X" otherwise. Do not infer code you did not see; put anything you cannot judge into limitations.')
+  return lines.join('\n')
 }
 
 /**
@@ -146,14 +439,16 @@ export function collectSources(dir, limits = {}) {
  * @param {ReturnType<typeof collectSources>} sources
  * @param {string|null} staticSummary
  * @param {'zh'|'en'} locale
+ * @param {{ static?: object, staticCoverage?: object }|object|null} [coverage] structured static-scan coverage
  */
-export function buildPrompts(plugin, sources, staticSummary, locale) {
+export function buildPrompts(plugin, sources, staticSummary, locale, coverage) {
   const zh = locale === 'zh'
   const system = zh
     ? [
       '你是插件供应链安全审计员。你会收到一个 DSH 插件的源码片段，请只根据看到的内容做语义风险判断。',
       '只输出一个 JSON 对象，不要 markdown 代码块，不要解释。字段：',
       '{"risk":"high|medium|low","summary":"一句话结论","findings":[{"severity":"blocker|review|notice","file":"相对路径","line":数字或null,"title":"短标题","why":"为什么危险","evidence":"源码证据片段"}],"limitations":"你没看到或无法判断的内容"}',
+      '提示中会给出“审计范围”：静态扫描覆盖、AI 实际看到的文件与未纳入的文件。不要声称静态扫描没扫某个文件，除非它明确出现在跳过/未纳入清单里；未看到的代码只能写进 limitations。',
       '重点：隐式数据外发、混淆/拆分删除、后门触发条件、安装脚本意图、权限过大、凭据读取、供应链投毒。',
       '不确定时降低 severity；不要编造没看到的代码。findings 最多 40 条。',
     ].join('\n')
@@ -161,17 +456,28 @@ export function buildPrompts(plugin, sources, staticSummary, locale) {
       'You are a plugin supply-chain security auditor. You receive source excerpts of one DSH plugin; judge semantic risk only from what you see.',
       'Output one JSON object only, no markdown fence, no prose. Fields:',
       '{"risk":"high|medium|low","summary":"one sentence","findings":[{"severity":"blocker|review|notice","file":"relative path","line":number|null,"title":"short title","why":"why it is risky","evidence":"source evidence"}],"limitations":"what you did not see or cannot judge"}',
+      'The prompt includes an "Audit scope" block: static-scan coverage, the files the AI actually saw, and the files it did not receive. Never claim the static scan missed a file unless it is explicitly listed there; put anything you did not see into limitations.',
       'Focus: covert exfiltration, obfuscated/split deletion, backdoor triggers, install-script intent, excessive permissions, credential reads, supply-chain poisoning.',
       'Lower severity when unsure; never invent code. At most 40 findings.',
     ].join('\n')
+  const files = Array.isArray(sources?.files) ? sources.files : []
+  const entries = Array.isArray(sources?.entries) ? sources.entries.filter(item => typeof item === 'string') : []
+  const skipped = Array.isArray(sources?.skipped)
+    ? sources.skipped.filter(item => item && typeof item.path === 'string').slice(0, MAX_SKIPPED_SOURCES)
+    : []
+  const section = scopeSection(
+    { files, entries, skipped, truncated: sources?.truncated === true },
+    normalizeStaticCoverage(coverage),
+    zh,
+  )
   const parts = [
     `${zh ? '插件' : 'Plugin'}: ${plugin.name}@${plugin.version}`,
-    `${zh ? '文件数' : 'Files'}: ${sources.files.length}${sources.truncated ? (zh ? '（已截断，不是全部）' : ' (truncated)') : ''}`,
+    section,
   ]
   if (staticSummary) parts.push(`${zh ? '静态审计摘要' : 'Static audit summary'}:\n${truncate(staticSummary, 2000)}`)
   parts.push(zh ? '源码：' : 'Sources:')
-  for (const file of sources.files) {
-    parts.push(`--- ${file.path} ---\n${file.text}`)
+  for (const file of files) {
+    parts.push(`--- ${file.path}${file.truncated ? (zh ? '（已截断）' : ' (truncated)') : ''} ---\n${file.text}`)
   }
   return { system, user: parts.join('\n\n') }
 }
@@ -259,6 +565,8 @@ export function createAiAudit(options) {
     last: /** @type {any} */ (null),
     /** Light records of completed runs, newest last (feed display). */
     history: /** @type {any[]} */ ([]),
+    /** Last resolved route; used to price an estimate before the first run. */
+    lastRoute: /** @type {{ provider: string, model: string, effort: string }|null} */ (null),
     error: /** @type {string|null} */ (null),
     startedAt: /** @type {string|null} */ (null),
     finishedAt: /** @type {string|null} */ (null),
@@ -282,10 +590,29 @@ export function createAiAudit(options) {
     return value === 'en' ? 'en' : value === 'zh' ? 'zh' : locale
   }
 
-  function pricesOf() {
-    const input = Number(aiConfig()?.prices?.input) || 0
-    const output = Number(aiConfig()?.prices?.output) || 0
-    return { input, output }
+  /** Configured or most-recently resolved model id; '' when unknown. */
+  function configuredModel() {
+    const resolved = state.lastRoute && typeof state.lastRoute.model === 'string' ? state.lastRoute.model : ''
+    return resolved !== '' ? resolved : String(aiConfig()?.model ?? '')
+  }
+
+  /**
+   * Resolve the model id used for pricing. A missing LLM service must never
+   * fail an estimate: the configured model (or '' => default Flash) is used.
+   */
+  async function pricingModel() {
+    try {
+      const route = await resolveRoute()
+      state.lastRoute = route
+      return route.model
+    } catch {
+      return configuredModel()
+    }
+  }
+
+  /** Full official/custom pricing detail for one model at one instant. */
+  function pricingFor(model, at) {
+    return resolvePricing(config, model ?? configuredModel(), at ?? new Date())
   }
 
   /** Model catalogue for the settings/OOBE pickers. */
@@ -379,25 +706,40 @@ export function createAiAudit(options) {
 
   /**
    * Estimate one scan without calling the model.
+   *
+   * The price is resolved automatically: the official DeepSeek table by model
+   * family and the current Beijing peak/off-peak window, unless the user chose
+   * `custom` mode. The response carries the full `pricing` detail so the UI can
+   * label "official/custom" and "peak/off-peak" without re-implementing the rule.
    * @param {string} dir
    * @param {{ maxFiles?: number, maxBytes?: number }} [limits]
    * @param {unknown} [requestedLocale] UI language override for the call
+   * @param {object|null} [staticCoverage] structured coverage from the static scan
    */
-  function estimate(dir, limits, requestedLocale) {
+  async function estimate(dir, limits, requestedLocale, staticCoverage) {
     const sources = collectSources(dir, limits ?? aiConfig())
     const inputTokens = estimateTokens(sources.files.reduce((sum, file) => sum + file.text.length, 0)) + PROMPT_OVERHEAD_TOKENS
     const outputTokens = DEFAULT_OUTPUT_TOKENS
-    const prices = pricesOf()
+    const pricing = pricingFor(await pricingModel(), new Date())
+    const costDetail = estimateCostDetail({ input: inputTokens, output: outputTokens }, pricing)
     return {
       files: sources.files.length,
       filesSeen: sources.filesSeen,
       bytes: sources.bytes,
       truncated: sources.truncated,
+      /** Declared package entries and not-included files: coverage contract. */
+      entries: sources.entries,
+      skipped: sources.skipped,
       inputTokens,
       outputTokens,
-      prices,
+      /** Official/custom detail: {source, peak, currency, input, output, hit, note?}. */
+      pricing,
+      /** Legacy alias for the same detail object. */
+      prices: pricing,
+      cost: costDetail.cost,
+      costDetail,
       locale: pickLocale(requestedLocale),
-      cost: estimateCost(inputTokens, outputTokens, prices),
+      coverage: staticCoverage && typeof staticCoverage === 'object' ? staticCoverage : null,
     }
   }
 
@@ -532,10 +874,11 @@ export function createAiAudit(options) {
    * @param {any} answer
    * @param {{ input: number, output: number }} tokens
    * @param {number|null} cost
+   * @param {object} prices full official/custom pricing detail
    * @param {{ provider: string, model: string, effort: string }} route
    * @param {string} at
    */
-  function saveToCache(plugin, dir, fingerprint, answer, tokens, cost, route, at) {
+  function saveToCache(plugin, dir, fingerprint, answer, tokens, cost, prices, route, at) {
     if (typeof options.saveCache !== 'function') return
     if (!fingerprint || typeof fingerprint.hash !== 'string' || fingerprint.hash === '') return
     try {
@@ -553,6 +896,7 @@ export function createAiAudit(options) {
           ...detail,
           tokens,
           cost,
+          prices: prices && typeof prices === 'object' ? prices : null,
           at,
           model: { provider: route.provider, model: route.model, effort: route.effort },
         },
@@ -564,13 +908,19 @@ export function createAiAudit(options) {
 
   /**
    * Run one AI audit.
-   * @param {{ dir: string, reason?: string, staticSummary?: string|null, locale?: 'zh'|'en' }} input
+   * @param {{ dir: string, reason?: string, staticSummary?: string|null, locale?: 'zh'|'en', staticCoverage?: object|null }} input
    */
   async function run(input) {
     if (runPromise) return runPromise
     const dir = typeof input?.dir === 'string' ? input.dir : ''
     if (dir === '' || !existsSync(dir)) throw new Error('插件目录不存在')
     const runLocale = pickLocale(input?.locale)
+    // The price is bound to the instant the run starts: a run that begins before
+    // 18:00 is billed at the peak rate even if the model answers after 18:00.
+    const runStartedAt = new Date()
+    const staticCoverage = input?.staticCoverage && typeof input.staticCoverage === 'object'
+      ? input.staticCoverage
+      : null
     runPromise = (async () => {
       const plugin = readMeta(dir)
       // Bind the result to the content it describes before spending a token. A
@@ -583,8 +933,10 @@ export function createAiAudit(options) {
       try {
         const llm = getLlm()
         const route = await resolveRoute()
+        state.lastRoute = route
+        const pricing = pricingFor(route.model, runStartedAt)
         const sources = collectSources(dir, aiConfig())
-        const prompts = buildPrompts(plugin, sources, input?.staticSummary ?? null, runLocale)
+        const prompts = buildPrompts(plugin, sources, input?.staticSummary ?? null, runLocale, { static: staticCoverage })
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), RUN_TIMEOUT_MS)
         let answer = null
@@ -607,20 +959,28 @@ export function createAiAudit(options) {
         }
         if (!answer) throw new Error('模型没有返回可解析的 JSON 结果')
         const tokens = usageTokens(usage)
+        const costDetail = estimateCostDetail(tokens, pricing)
         const result = {
           plugin: { name: plugin.name, version: plugin.version, dir },
           model: route,
           at: nowIso(),
           durationMs: Date.now() - started,
           files: sources.files.length,
+          filesSeen: sources.filesSeen,
           bytes: sources.bytes,
           truncated: sources.truncated,
+          /** Declared package entries and the files the model did not receive. */
+          entries: sources.entries,
+          skipped: sources.skipped,
           /** Content binding; null when the directory could not be fingerprinted. */
           fingerprint: fingerprint ?? null,
           usage: usage ?? null,
           tokens,
-          cost: estimateCost(tokens.input, tokens.output, pricesOf()),
-          prices: pricesOf(),
+          cost: costDetail.cost,
+          /** Full official/custom pricing detail (unit: CNY per 1M tokens). */
+          prices: pricing,
+          /** Priced breakdown: input/output prices and the upper-bound note. */
+          costDetail,
           result: answer,
         }
         const file = resultPath(plugin)
@@ -634,6 +994,7 @@ export function createAiAudit(options) {
           findings: answer.findings.length,
           tokens,
           cost: result.cost,
+          prices: result.prices,
           at: result.at,
           fingerprint: result.fingerprint,
           /** Full explanation for the feed/settings drawer (bounded to 40). */
@@ -641,7 +1002,7 @@ export function createAiAudit(options) {
         })
         if (state.history.length > 20) state.history.shift()
         state.finishedAt = nowIso()
-        saveToCache(plugin, dir, fingerprint, answer, tokens, result.cost, route, result.at)
+        saveToCache(plugin, dir, fingerprint, answer, tokens, result.cost, result.prices, route, result.at)
         try {
           audit?.record({
             kind: 'event',
@@ -676,8 +1037,13 @@ export function createAiAudit(options) {
       configured: String(aiConfig()?.configuredAt ?? '') !== '',
       when: aiConfig()?.when === 'always' ? 'always' : 'offpeak',
       offpeak: { start: String(aiConfig()?.offpeak?.start ?? '00:30'), end: String(aiConfig()?.offpeak?.end ?? '08:30') },
-      route: { provider: String(aiConfig()?.provider ?? ''), model: String(aiConfig()?.model ?? ''), effort: String(aiConfig()?.effort ?? '') },
-      prices: pricesOf(),
+      route: { provider: String(aiConfig()?.provider ?? ''), model: configuredModel(), effort: String(aiConfig()?.effort ?? '') },
+      /**
+       * Effective price detail. After a run this is the detail the run was
+       * billed with (including its peak flag); before any run it is resolved
+       * for "now" so the settings card can already show official/custom.
+       */
+      prices: last?.prices ?? pricingFor(configuredModel(), new Date()),
       maxFiles: Number(aiConfig()?.maxFiles) || 80,
       maxBytes: Number(aiConfig()?.maxBytes) || 262144,
       status: state.status,
@@ -693,6 +1059,7 @@ export function createAiAudit(options) {
           findings: Array.isArray(last.result?.findings) ? last.result.findings.length : 0,
           tokens: last.tokens,
           cost: last.cost,
+          prices: last.prices ?? null,
           at: last.at,
           durationMs: last.durationMs,
           fingerprint: last.fingerprint ?? null,

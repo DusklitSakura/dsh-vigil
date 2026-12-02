@@ -72,7 +72,7 @@ const fsp = fs.promises
  * @property {number} filesScanned
  * @property {Finding[]} findings Sorted and deduped.
  * @property {{ blocker: number, review: number, notice: number, info: number, total: number, byCategory: Record<string, number> }} summary
- * @property {{ filesSkipped: number, bytesSkipped: number, truncated: boolean, deadline?: boolean }} limits
+ * @property {{ filesSkipped: number, bytesSkipped: number, truncated: boolean, deadline?: boolean, ignoredDirectories?: string[], unauditedEntry?: boolean, nonTextFiles?: number, oversized?: string[] }} limits
  * @property {string} disclaimer
  */
 
@@ -85,6 +85,16 @@ export const SCAN_LIMITS = Object.freeze({
   maxFileBytes: 512 * 1024,
   maxDepth: 12,
 })
+
+/**
+ * Package entry files declared by `package.json` (main/module/exports/bin) are
+ * the code that actually runs, so they get a larger per-file ceiling against a
+ * padded package. They are still scanned as text, never executed.
+ */
+export const SCAN_ENTRY_MAX_FILE_BYTES = 2 * 1024 * 1024
+
+/** The manifest declares how the bundle mounts; always read it, capped. */
+const MANIFEST_MAX_BYTES = 2 * 1024 * 1024
 
 /** File extensions that are considered text and are eligible for scanning. */
 const TEXT_EXTENSIONS = new Set([
@@ -230,7 +240,7 @@ function isClientFile(relativePath, pkg) {
  * file count / byte size / depth, and deterministic (sorted) traversal.
  *
  * @param {string} rootDir Absolute directory.
- * @param {{ maxFiles: number, maxFileBytes: number, maxDepth: number }} options
+ * @param {{ maxFiles: number, maxFileBytes: number, maxDepth: number, entryRel?: Set<string>, entryMaxFileBytes?: number }} options
  * @returns {Promise<{
  *   files: { rel: string, abs: string, size: number }[],
  *   unreadableDirs: { rel: string, reason: string }[],
@@ -329,7 +339,14 @@ async function discoverFiles(rootDir, options) {
         state.filesSkipped += 1
         continue
       }
-      if (stat.size > options.maxFileBytes) {
+      // Declared entry files get the larger ceiling: they are the code that
+      // actually runs, so a padded package must not hide them behind the
+      // ordinary per-file budget. Everything else keeps `maxFileBytes`.
+      const isEntry = options.entryRel instanceof Set && options.entryRel.has(rel)
+      const sizeLimit = isEntry
+        ? (Number(options.entryMaxFileBytes) > 0 ? Number(options.entryMaxFileBytes) : SCAN_ENTRY_MAX_FILE_BYTES)
+        : options.maxFileBytes
+      if (stat.size > sizeLimit) {
         state.bytesSkipped += stat.size
         state.filesSkipped += 1
         // Remembered so the coverage map can attribute the blind spot to the
@@ -592,6 +609,19 @@ function normalizePatchRel(spec) {
 }
 
 /**
+ * Normalize one manifest-declared entry path into an in-tree POSIX relative
+ * path, or `null` when it escapes the package (those are reported by the
+ * manifest rules, not read here).
+ * @param {string} spec
+ * @returns {string|null}
+ */
+function normalizeEntryRelPath(spec) {
+  const rel = normalizePatchRel(spec)
+  if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return null
+  return rel
+}
+
+/**
  * @param {string} rootDir
  * @param {string} rel
  * @returns {boolean} whether `rel` stays inside `rootDir`
@@ -647,12 +677,30 @@ export async function scanPluginDirectory(dir, options = {}) {
     }
 
     const scanOptions = normalizeOptions(options)
-  // Detected once per scan. An explicit `dshVersion` (even '') wins: tests and
-  // callers that do not know the host version must not inherit a guess.
-  const dshVersion = options && typeof options === 'object' && Object.prototype.hasOwnProperty.call(options, 'dshVersion')
-    ? String(options.dshVersion ?? '')
-    : detectDshVersion()
-    const discovery = await discoverFiles(absoluteDir, scanOptions)
+    // Detected once per scan. An explicit `dshVersion` (even '') wins: tests and
+    // callers that do not know the host version must not inherit a guess.
+    const dshVersion = options && typeof options === 'object' && Object.prototype.hasOwnProperty.call(options, 'dshVersion')
+      ? String(options.dshVersion ?? '')
+      : detectDshVersion()
+    // The manifest is read before the walk: it declares the entry files, which
+    // get a larger per-file ceiling than ordinary sources.
+    const manifestRel = 'package.json'
+    const manifestResult = await readTextFileCapped(path.join(absoluteDir, manifestRel), MANIFEST_MAX_BYTES)
+    let pkg = null
+    let manifestText = ''
+    if (manifestResult.ok) {
+      manifestText = manifestResult.text
+      try {
+        const parsed = JSON.parse(manifestText)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) pkg = parsed
+      } catch {
+        pkg = null
+      }
+    }
+    const entryPaths = collectEntryPaths(pkg)
+    /** Declared entry files, normalized to in-tree POSIX relative paths. */
+    const entryRels = new Set(entryPaths.map(normalizeEntryRelPath).filter((rel) => typeof rel === 'string'))
+    const discovery = await discoverFiles(absoluteDir, { ...scanOptions, entryRel: entryRels })
     const rootUnreadable = discovery.unreadableDirs.find((entry) => entry.rel === '.')
     if (rootUnreadable && discovery.files.length === 0) {
       return buildUnreadableReport(absoluteDir, `目录不可读取（${rootUnreadable.reason}）`, startedAt, startedClock)
@@ -675,23 +723,11 @@ export async function scanPluginDirectory(dir, options = {}) {
     // package can pad itself with hundreds of text files, and the alphabetical
     // file budget would otherwise hide exactly the two files that declare how
     // the bundle is mounted and what it overrides.
-    const MANIFEST_MAX_BYTES = 2 * 1024 * 1024
-    const manifestRel = 'package.json'
     /** Relative paths already read directly; the walk skips them. */
     const readDirectly = new Set()
-    let pkg = null
-    let manifestText = ''
-    const manifestResult = await readTextFileCapped(path.join(absoluteDir, manifestRel), MANIFEST_MAX_BYTES)
     if (manifestResult.ok) {
-      manifestText = manifestResult.text
       readDirectly.add(manifestRel)
       filesScanned += 1
-      try {
-        const parsed = JSON.parse(manifestText)
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) pkg = parsed
-      } catch {
-        pkg = null
-      }
     } else if (!/ENOENT/.test(manifestResult.reason)) {
       filesSkipped += 1
       rawFindings.push({
@@ -741,7 +777,6 @@ export async function scanPluginDirectory(dir, options = {}) {
     // Build outputs are skipped for speed, but if the package declares one as
     // its entry point then "0 findings" would be a lie: say that the code that
     // actually runs was never read, and let the install gate ask.
-    const entryPaths = collectEntryPaths(pkg)
     const ignoredEntryDirs = [...new Set(entryPaths
       .map(entry => entry.split(/[\\/]/)[0])
       .filter(first => IGNORED_DIRECTORIES.has(first)))]
@@ -1077,6 +1112,12 @@ export async function scanPluginDirectory(dir, options = {}) {
         ignoredDirectories: [...discovery.ignoredDirectories],
         unauditedEntry: ignoredEntryDirs.length > 0,
         nonTextFiles: discovery.nonTextFiles,
+        /**
+         * Files skipped because they exceeded the per-file ceiling (entry files
+         * use the larger ceiling). Bounded: enough for the install summary and
+         * the AI coverage prompt to name the blind spot.
+         */
+        oversized: discovery.oversized.map(relPosix).slice(0, 20),
       },
       includeInfo: scanOptions.includeInfo,
       coverage,
@@ -1174,6 +1215,12 @@ export function formatReportCard(report, options = {}) {
 
   push('扫描限制：')
   push(`  跳过文件：${limits.filesSkipped ?? 0} · 跳过字节：${limits.bytesSkipped ?? 0} · 非文本跳过：${limits.nonTextFiles ?? 0} · 结果被截断：${limits.truncated ? '是' : '否'}`)
+  const oversized = Array.isArray(limits.oversized) ? limits.oversized : []
+  if (oversized.length > 0) {
+    // Name the blind spot instead of only counting it: "not scanned because
+    // oversized" and "no findings in it" are different statements.
+    push(`  超限未读取：${oversized.slice(0, 5).join('、')}${oversized.length > 5 ? ` 等 ${oversized.length} 个文件` : ''}`)
+  }
   const coverageGaps = Object.entries(source.coverage ?? {})
     .filter(([, status]) => status === 'partial' || status === 'unreadable')
   if (coverageGaps.length > 0) {

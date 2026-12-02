@@ -78,7 +78,7 @@
 - 能力清单与升级 diff：报告汇总 `capabilities`；插件可声明 `dsh.capabilities`，升级新增能力时用 `VG-SUP-16` 单独询问。
 - 已知漏洞：打开 `scan.osv.enabled` 后安装前查询 OSV（含 `package-lock.json` 里解析出的依赖）。
 - 官方包内容哈希信任：`trust.officialPackages` / `trust.pins`，按内容哈希而不是包名信任。
-- AI 动态审计（可选，默认关闭）：调用你已接入的模型对插件源码做语义风险分析；安装 OOBE 里选择「低价时段检查 / 一直检查 / 不检查」，可指定 provider/model/effort 并查看 tokens/费用预估，结果写入安装审计记录。
+- AI 动态审计（可选，默认关闭）：调用你已接入的模型对插件源码做语义风险分析；安装 OOBE 里选择「低价时段检查 / 一直检查 / 不检查」，可指定 provider/model/effort，费用默认按 DeepSeek 官方价目表与北京时间峰谷自动估算（也可自定义单价）。内容指纹未变时复用已签名缓存，手动重扫/手动 AI 审计始终强制；AI 结论与完整解释（why/evidence/limitations）优先展示。
 - 进程内运行时守卫（`sentinel.runtimeGuard`，三态，默认 `allow`）：`ask`/`deny` 时拦截插件直接删除凭证 / 系统路径，以及下载即执行。
 - 破坏签名台账（`VG-RT-18`）：批量删除、改名加密、写放大、读后覆盖。
 - 蜜罐 canary（`sentinel.canary`，三态，默认 `allow`）：埋入诱饵令牌，命中出站请求即确认为凭证外泄（fetch 与 http/https）。

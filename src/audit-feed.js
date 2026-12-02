@@ -51,6 +51,26 @@ function aiDetailFindings(findings) {
 }
 
 /**
+ * Bounded price detail for the feed: enough for the UI to label
+ * official/custom and peak/off-peak without re-implementing the rule.
+ * @param {unknown} prices
+ * @returns {{ source: 'official'|'custom', peak: boolean, currency: string, input: number, output: number, hit: number|null, note: string|null }|null}
+ */
+function aiPrices(prices) {
+  if (!prices || typeof prices !== 'object') return null
+  const number = value => (Number.isFinite(Number(value)) ? Number(value) : 0)
+  return {
+    source: prices.source === 'custom' ? 'custom' : 'official',
+    peak: prices.peak === true,
+    currency: typeof prices.currency === 'string' && prices.currency !== '' ? prices.currency : 'CNY',
+    input: number(prices.input),
+    output: number(prices.output),
+    hit: prices.hit === null || prices.hit === undefined ? null : number(prices.hit),
+    note: typeof prices.note === 'string' && prices.note !== '' ? prices.note : null,
+  }
+}
+
+/**
  * Merge one install audit row with its AI result.
  *
  * `findings` stays the legacy *count* the page already renders; `detail` adds
@@ -81,6 +101,8 @@ function aiView(entry, aiRecord) {
     findings: Array.isArray(source.findings) ? source.findings.length : Number(source.findings) || 0,
     cost: Number.isFinite(source.cost) ? source.cost : null,
     tokens: source.tokens && typeof source.tokens === 'object' ? source.tokens : null,
+    /** Official/custom price detail with the peak flag at billing time. */
+    prices: aiPrices(source.prices),
     model: typeof source.model === 'string'
       ? source.model
       : source.model && typeof source.model === 'object'

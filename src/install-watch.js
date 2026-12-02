@@ -187,6 +187,9 @@ export function createInstallWatcher(options = {}) {
           total: auditEntry.total,
           truncated: auditEntry.truncated === true,
           text: auditEntry.text,
+          filesScanned: auditEntry.filesScanned,
+          oversized: auditEntry.oversized,
+          coverage: auditEntry.coverage,
         },
         ai,
         savedAt: new Date().toISOString(),
@@ -428,6 +431,10 @@ export function createInstallWatcher(options = {}) {
       total: summary.total,
       truncated: summary.truncated === true,
       text: summary.text,
+      filesScanned: summary.filesScanned,
+      oversized: summary.oversized,
+      /** Structured coverage: names oversized files the static scan never read. */
+      coverage: summary.coverage,
       fingerprint: publicFingerprint(fingerprint),
       cacheHit: false,
     }
@@ -463,6 +470,9 @@ export function createInstallWatcher(options = {}) {
       total: Number(previous.total) || 0,
       truncated: previous.truncated === true,
       text: typeof previous.text === 'string' ? previous.text : '',
+      filesScanned: Number(previous.filesScanned) || 0,
+      oversized: Array.isArray(previous.oversized) ? previous.oversized : [],
+      coverage: previous.coverage && typeof previous.coverage === 'object' ? previous.coverage : null,
       fingerprint: publicFingerprint(fingerprint),
       cacheHit: true,
     }

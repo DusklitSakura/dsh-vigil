@@ -10,9 +10,11 @@
  *   - paths are POSIX relative paths, sorted by code unit;
  *   - the fingerprint hash is a SHA-256 over one line per included file:
  *     `relativePath \0 size \0 sha256(fileBytes)`;
- *   - dependency/build directories are skipped exactly like the AI source
- *     collector, and symbolic links are never followed (a package cannot smuggle
- *     content from outside its own tree into the fingerprint).
+ *   - dependency and VCS directories are skipped, but build output (`dist`,
+ *     `lib`, `build`) is payload: it is fingerprinted exactly like `src`, so a
+ *     change to the bytes that actually run invalidates the cached verdict;
+ *   - symbolic links are never followed (a package cannot smuggle content from
+ *     outside its own tree into the fingerprint).
  *
  * Resource use is bounded by a file-count and a byte budget. Truncation is a
  * deterministic prefix of the sorted list, so two runs over the same tree agree;
@@ -36,10 +38,12 @@ export const FINGERPRINT_MAX_FILES = 4000
 /** Default cap on included bytes (64 MiB). */
 export const FINGERPRINT_MAX_BYTES = 64 * 1024 * 1024
 /**
- * Directories never traversed. Kept identical to the AI source collector so the
- * fingerprint covers the same "payload" a reviewer cares about.
+ * Directories never traversed: only dependency and VCS trees.
+ * `dist` / `lib` / `build` are deliberately NOT skipped — the bytes that
+ * actually run must be part of the fingerprint, otherwise a rebuilt bundle
+ * could reuse a cached "clean" verdict for different content.
  */
-export const FINGERPRINT_SKIPPED_DIRECTORIES = Object.freeze(['node_modules', '.git', 'dist', 'lib'])
+export const FINGERPRINT_SKIPPED_DIRECTORIES = Object.freeze(['node_modules', '.git', '.svn'])
 
 /**
  * @typedef {{ algorithm: 'sha256', hash: string, files: number, bytes: number, truncated: boolean }} DirectoryFingerprint

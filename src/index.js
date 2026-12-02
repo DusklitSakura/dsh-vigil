@@ -359,7 +359,14 @@ export async function apply(ctx, config) {
       return
     }
     try {
-      await service.run({ dir: entry.dir, reason: 'install', staticSummary: entry.text ?? null })
+      await service.run({
+        dir: entry.dir,
+        reason: 'install',
+        staticSummary: entry.text ?? null,
+        // Structured coverage: tells the prompt which files the static scan
+        // skipped as oversized instead of letting it claim "lib was not scanned".
+        staticCoverage: entry.coverage ?? null,
+      })
     } catch (error) {
       logger.warn(`[dsh-vigil] 安装后 AI 审计失败：${error instanceof Error ? error.message : String(error)}`)
     }

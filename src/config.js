@@ -231,7 +231,12 @@ export const DEFAULT_CONFIG = Object.freeze({
     provider: '',
     model: '',
     effort: '',
-    /** Prices per 1M tokens; 0 disables the money estimate. */
+    /**
+     * Price source: 'official' uses the built-in DeepSeek CNY table (peak/off-peak
+     * resolved from the current Beijing time); 'custom' uses `prices` below.
+     */
+    pricing: { mode: 'official' },
+    /** Custom prices per 1M tokens (only read in 'custom' mode); 0 = not filled. */
     prices: { input: 0, output: 0 },
     offpeak: { start: '00:30', end: '08:30' },
     /** Set by the install OOBE; empty means the user never chose. */
@@ -356,6 +361,13 @@ export function resolveConfig(raw) {
   }
   if (!isPlainObject(config.aiAudit.prices)) {
     config.aiAudit.prices = cloneDefault(DEFAULT_CONFIG.aiAudit.prices)
+  }
+  if (!isPlainObject(config.aiAudit.pricing)) {
+    config.aiAudit.pricing = cloneDefault(DEFAULT_CONFIG.aiAudit.pricing)
+  }
+  if (config.aiAudit.pricing.mode !== 'official' && config.aiAudit.pricing.mode !== 'custom') {
+    warnings.push('aiAudit.pricing.mode 必须是 official 或 custom；已回退到 official')
+    config.aiAudit.pricing.mode = DEFAULT_CONFIG.aiAudit.pricing.mode
   }
   if (!isPlainObject(config.aiAudit.offpeak)) {
     config.aiAudit.offpeak = cloneDefault(DEFAULT_CONFIG.aiAudit.offpeak)

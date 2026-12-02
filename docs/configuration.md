@@ -94,6 +94,10 @@ https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.js
 | `aiAudit.offpeak.start` / `aiAudit.offpeak.end` | `'00:30'` / `'08:30'` | 低价时段（本地时间 HH:MM，支持跨午夜）。 |
 | `aiAudit.maxFiles` / `aiAudit.maxBytes` | `80` / `262144` | 单次扫描读取的文件数 / 字节数上限，超出会截断并在结果里声明。 |
 | `aiAudit.configuredAt` | `''` | 安装 OOBE 保存时间；空表示用户还没做过选择（OOBE 据此决定是否显示「不检查」为已选）。 |
+| `aiAudit.pricing.mode` | `'official'` | 计费方式：`official` = 内置 DeepSeek 官方价目表（自动按北京时间峰谷计价，周末/法定节假日为空闲时段）；`custom` = 使用下面的手填单价。 |
+| `aiAudit.prices.input` / `aiAudit.prices.output` | `0` | 仅 `custom` 模式使用；每 100 万 token 的人民币价格。 |
+| `installAudit.cacheEnabled` | `true` | 内容指纹未变时复用已签名的静态/AI 审计结论（不再重扫、不再花 AI 费用）；手动重扫/手动 AI 审计始终强制。 |
+| `installAudit.cacheMaxFiles` / `installAudit.cacheMaxBytes` | `4000` / `67108864` | 内容指纹的文件数 / 字节预算；超出按排序稳定截断。 |
 | `oobe.completedAt` | `''` | 安装 OOBE 完成/跳过时间；非空后安装弹窗不再显示向导（设置页仍可改全部项）。 |
 
 ### 3.1 内置保护根分级

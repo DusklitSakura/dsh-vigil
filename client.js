@@ -431,6 +431,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditWhenNever: '不检查',
       labelAiAuditPriceInput: '输入价格（元/百万 token）',
       labelAiAuditPriceOutput: '输出价格（元/百万 token）',
+      labelAiAuditPricingMode: '计费方式',
+      optPricingOfficial: '官方价（自动）',
+      optPricingCustom: '自定义',
+      hintAiAuditPricingMode: '官方价按 DeepSeek 官方价目表和北京时间峰谷自动计算；自定义使用下方单价。',
+      hintAiAuditPriceInput: '仅自定义计费使用（元/百万 token）',
+      hintAiAuditPriceOutput: '仅自定义计费使用（元/百万 token）',
       labelAiAuditOffpeakStart: '低价时段开始（HH:MM）',
       labelAiAuditOffpeakEnd: '低价时段结束（HH:MM）',
       labelAiAuditMaxFiles: '单次最多文件数',
@@ -453,6 +459,20 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditEstimate: '预计 {files} 个文件 · 约 {tokens} tokens · {cost}',
       aiAuditNoPrice: '未配置单价，仅显示 token 估算',
       aiAuditPriceNote: '单价用于费用预估；填 0 则只显示 tokens。低价时段按本地时间判断。',
+      aiAuditPricingOfficialLine: '官方价（自动）：当前{period}时段 · 输入 ¥{input}/百万 token、输出 ¥{output}/百万 · 缓存命中 ¥{hit}/百万；高峰为工作日 09–12、14–18（北京时间），周末/节假日为空闲',
+      aiAuditPricingPeak: '高峰',
+      aiAuditPricingOffpeak: '空闲',
+      aiAuditPricingCustomOnly: '仅自定义模式使用',
+      aiAuditPricingSourceOfficial: '官方价',
+      aiAuditPricingSourceCustom: '自定义价',
+      aiAuditPricingCardLine: '{source} · {period} · 输入 ¥{input}/百万 · 输出 ¥{output}/百万',
+      aiAuditPricingCardLineCustom: '{source} · 输入 ¥{input}/百万 · 输出 ¥{output}/百万',
+      aiAuditPricingRunLine: '{source}（{period}）· 输入 ¥{input}/输出 ¥{output}（百万 token）',
+      aiAuditPricingRunLineCustom: '{source} · 输入 ¥{input}/输出 ¥{output}（百万 token）',
+      aiAuditCoverageOversized: '静态扫描超限未读 {count} 个文件（≈{size}）',
+      aiAuditCoverageOversizedCount: '静态扫描超限未读 {count} 个文件',
+      aiAuditCoverageTitle: '静态扫描超限未读取的文件',
+      aiAuditCoverageHint: '这些文件没有被静态扫描读取，但 AI 仍可能看到它们（入口/大文件会截断）；不要把「静态未读」当成「AI 已审」。',
       aiAuditSaveAndRun: '保存并检查本次',
       aiAuditSaveOff: '保存（不检查）',
       aiAuditSkip: '跳过',
@@ -927,6 +947,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditWhenNever: 'Never',
       labelAiAuditPriceInput: 'Input price (per 1M tokens)',
       labelAiAuditPriceOutput: 'Output price (per 1M tokens)',
+      labelAiAuditPricingMode: 'Pricing mode',
+      optPricingOfficial: 'Official price (auto)',
+      optPricingCustom: 'Custom',
+      hintAiAuditPricingMode: 'Official price follows the DeepSeek official price list and Beijing-time peak/off-peak windows; custom uses the unit prices below.',
+      hintAiAuditPriceInput: 'Only used in custom pricing (CNY per 1M tokens)',
+      hintAiAuditPriceOutput: 'Only used in custom pricing (CNY per 1M tokens)',
       labelAiAuditOffpeakStart: 'Low-price window start (HH:MM)',
       labelAiAuditOffpeakEnd: 'Low-price window end (HH:MM)',
       labelAiAuditMaxFiles: 'Max files per scan',
@@ -949,6 +975,20 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditEstimate: '~{files} files · ~{tokens} tokens · {cost}',
       aiAuditNoPrice: 'no unit price configured (token estimate only)',
       aiAuditPriceNote: 'Prices feed the estimate; 0 shows tokens only. The low-price window uses local time.',
+      aiAuditPricingOfficialLine: 'Official price (auto): currently {period} · input ¥{input}/1M tokens, output ¥{output}/1M · cache hit ¥{hit}/1M; peak is workdays 09–12 and 14–18 (Beijing time), weekends/holidays are off-peak',
+      aiAuditPricingPeak: 'peak',
+      aiAuditPricingOffpeak: 'off-peak',
+      aiAuditPricingCustomOnly: 'Only used in custom mode',
+      aiAuditPricingSourceOfficial: 'Official price',
+      aiAuditPricingSourceCustom: 'Custom price',
+      aiAuditPricingCardLine: '{source} · {period} · input ¥{input}/1M · output ¥{output}/1M',
+      aiAuditPricingCardLineCustom: '{source} · input ¥{input}/1M · output ¥{output}/1M',
+      aiAuditPricingRunLine: '{source} ({period}) · input ¥{input}/output ¥{output} (per 1M tokens)',
+      aiAuditPricingRunLineCustom: '{source} · input ¥{input}/output ¥{output} (per 1M tokens)',
+      aiAuditCoverageOversized: 'Static scan skipped {count} oversized files (≈{size})',
+      aiAuditCoverageOversizedCount: 'Static scan skipped {count} oversized files',
+      aiAuditCoverageTitle: 'Files the static scan skipped as oversized',
+      aiAuditCoverageHint: 'The static scan did not read these files, but the AI may still see them (entries/large files are truncated); never treat "not statically read" as "AI-audited".',
       aiAuditSaveAndRun: 'Save and check now',
       aiAuditSaveOff: 'Save (no check)',
       aiAuditSkip: 'Skip',
@@ -1215,8 +1255,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         fields: [
           { path: 'aiAudit.enabled', type: 'switch', labelKey: 'labelAiAuditEnabled', hintKey: 'hintAiAuditEnabled' },
           { path: 'aiAudit.when', type: 'select', labelKey: 'labelAiAuditWhen', options: [{ value: 'offpeak', labelKey: 'aiAuditWhenOffpeak' }, { value: 'always', labelKey: 'aiAuditWhenAlways' }] },
-          { path: 'aiAudit.prices.input', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceInput', min: 0, step: 0.1 },
-          { path: 'aiAudit.prices.output', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceOutput', min: 0, step: 0.1 },
+          { path: 'aiAudit.pricing.mode', type: 'select', labelKey: 'labelAiAuditPricingMode', options: [{ value: 'official', labelKey: 'optPricingOfficial' }, { value: 'custom', labelKey: 'optPricingCustom' }], hintKey: 'hintAiAuditPricingMode' },
+          { path: 'aiAudit.prices.input', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceInput', hintKey: 'hintAiAuditPriceInput', min: 0, step: 0.1 },
+          { path: 'aiAudit.prices.output', type: 'number', precision: 4, labelKey: 'labelAiAuditPriceOutput', hintKey: 'hintAiAuditPriceOutput', min: 0, step: 0.1 },
           { path: 'aiAudit.offpeak.start', type: 'text', labelKey: 'labelAiAuditOffpeakStart' },
           { path: 'aiAudit.offpeak.end', type: 'text', labelKey: 'labelAiAuditOffpeakEnd' },
           { path: 'aiAudit.maxFiles', type: 'number', labelKey: 'labelAiAuditMaxFiles', min: 1, step: 10, unitKey: 'unitFiles' },
@@ -1891,6 +1932,120 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         index += 1
       }
       return `${index === 0 ? Math.round(numeric) : numeric >= 10 ? Math.round(numeric) : numeric.toFixed(1)} ${units[index]}`
+    }
+
+    /**
+     * PRC statutory holidays in 2026 (Beijing calendar). The Host owns the
+     * authoritative peak/off-peak resolution; this table only keeps the OOBE's
+     * fallback copy (when the estimate is unavailable) from calling a holiday a
+     * peak day. Refresh when the Host ships a newer holiday table.
+     */
+    const CN_HOLIDAYS_2026 = (() => {
+      const ranges = [
+        ['2026-01-01', '2026-01-03'],
+        ['2026-02-15', '2026-02-23'],
+        ['2026-04-04', '2026-04-06'],
+        ['2026-05-01', '2026-05-05'],
+        ['2026-06-19', '2026-06-21'],
+        ['2026-09-25', '2026-09-27'],
+        ['2026-10-01', '2026-10-07'],
+      ]
+      const days = new Set()
+      for (const [first, last] of ranges) {
+        const start = Date.parse(`${first}T00:00:00Z`)
+        const end = Date.parse(`${last}T00:00:00Z`)
+        if (!Number.isFinite(start) || !Number.isFinite(end)) continue
+        for (let epoch = start; epoch <= end; epoch += 86400000) days.add(new Date(epoch).toISOString().slice(0, 10))
+      }
+      return days
+    })()
+
+    /** Whether `date` is inside the Beijing peak window (weekdays 09–12, 14–18). */
+    function beijingPeakNow(date = new Date()) {
+      // Beijing is UTC+8 all year; read the shifted UTC fields so the result
+      // does not depend on the browser's own time zone.
+      const shifted = new Date(date.getTime() + 8 * 60 * 60 * 1000)
+      const weekday = shifted.getUTCDay()
+      if (weekday === 0 || weekday === 6) return false
+      if (CN_HOLIDAYS_2026.has(shifted.toISOString().slice(0, 10))) return false
+      const minutes = shifted.getUTCHours() * 60 + shifted.getUTCMinutes()
+      return (minutes >= 9 * 60 && minutes < 12 * 60) || (minutes >= 14 * 60 && minutes < 18 * 60)
+    }
+
+    /** Default DeepSeek Flash official price, used when the estimate is missing. */
+    function defaultOfficialFlashPricing() {
+      const peak = beijingPeakNow()
+      return peak
+        ? { source: 'official', peak: true, input: 2, output: 8, hit: 0.04, currency: 'CNY' }
+        : { source: 'official', peak: false, input: 1, output: 4, hit: 0.02, currency: 'CNY' }
+    }
+
+    /** Compact CNY unit price (1, 4.5, 0.02) or an em dash when unavailable. */
+    function formatPriceValue(value) {
+      if (value === null || value === undefined || value === '') return '—'
+      const numeric = Number(value)
+      if (!Number.isFinite(numeric)) return '—'
+      return String(Math.round(numeric * 10000) / 10000)
+    }
+
+    /** Approximate size for the oversized-coverage hint; KB below 1 MiB. */
+    function formatCoverageSize(bytes) {
+      const numeric = Number(bytes)
+      if (!Number.isFinite(numeric) || numeric <= 0) return ''
+      if (numeric >= 1024 * 1024) return formatBytes(numeric)
+      return `${Math.max(1, Math.round(numeric / 1024))} KB`
+    }
+
+    /**
+     * Oversized files named by the static scan's coverage block. The Host sends
+     * paths (`string[]`); structured entries with a size are accepted too, and
+     * an aggregate `bytesSkipped` keeps the "≈ size" hint honest for snapshots
+     * that do not carry per-file sizes.
+     */
+    function oversizedCoverageOf(audit) {
+      const coverage = audit?.coverage && typeof audit.coverage === 'object' ? audit.coverage : null
+      const fromCoverage = Array.isArray(coverage?.oversized) ? coverage.oversized : []
+      const raw = fromCoverage.length > 0
+        ? fromCoverage
+        : (Array.isArray(audit?.oversized) ? audit.oversized : [])
+      const items = []
+      const seen = new Set()
+      let sizeBytes = 0
+      let sizeKnown = false
+      for (const entry of raw) {
+        let filePath = ''
+        let size = null
+        if (typeof entry === 'string') {
+          filePath = entry
+        } else if (entry && typeof entry === 'object') {
+          filePath = typeof entry.path === 'string' ? entry.path
+            : typeof entry.rel === 'string' ? entry.rel
+              : typeof entry.file === 'string' ? entry.file : ''
+          for (const candidate of [entry.size, entry.bytes, entry.byteLength]) {
+            const numeric = Number(candidate)
+            if (Number.isFinite(numeric) && numeric > 0) {
+              size = numeric
+              break
+            }
+          }
+        }
+        if (filePath === '' || seen.has(filePath)) continue
+        seen.add(filePath)
+        items.push({ path: filePath, size })
+        if (size !== null) {
+          sizeKnown = true
+          sizeBytes += size
+        }
+      }
+      if (!sizeKnown) {
+        const aggregate = Number(coverage?.oversizedBytes ?? audit?.oversizedBytes
+          ?? coverage?.bytesSkipped ?? audit?.bytesSkipped)
+        if (Number.isFinite(aggregate) && aggregate > 0) {
+          sizeKnown = true
+          sizeBytes = aggregate
+        }
+      }
+      return { count: items.length, items, sizeBytes: sizeKnown ? sizeBytes : null }
     }
 
     /** Human decision label for one audit entry. */
@@ -3652,8 +3807,32 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const findings = Array.isArray(audit?.top) ? audit.top : []
       const [tab, setTab] = React.useState('blocker')
       const [page, setPage] = React.useState(1)
+      // The static scan's blind spot (oversized files) is listed at the top of
+      // the details even when there are no findings to tab through.
+      const oversized = oversizedCoverageOf(audit)
+      const coverageBlock = oversized.count > 0
+        ? h('div', { className: 'dsh-vigil-audit-coverage-detail' },
+          h('div', { className: 'dsh-vigil-audit-coverage-head' },
+            h('span', { className: 'dsh-vigil-audit-coverage-title' }, t('aiAuditCoverageTitle')),
+            h('span', { className: 'dsh-vigil-audit-coverage-count' },
+              t(oversized.sizeBytes != null ? 'aiAuditCoverageOversized' : 'aiAuditCoverageOversizedCount')
+                .replace('{count}', String(oversized.count))
+                .replace('{size}', oversized.sizeBytes != null ? formatCoverageSize(oversized.sizeBytes) : ''))),
+          h('ul', { className: 'dsh-vigil-audit-coverage-list' }, oversized.items.map((item, index) => h('li', {
+            key: `oversized-${index}:${item.path}`,
+            className: 'dsh-vigil-audit-coverage-item',
+          },
+          h('code', { className: 'dsh-vigil-audit-coverage-path', title: item.path }, item.path),
+          h('span', { className: 'dsh-vigil-audit-coverage-size' },
+            item.size != null ? formatCoverageSize(item.size) : '—')))),
+          h('p', { className: 'dsh-vigil-audit-coverage-hint' }, t('aiAuditCoverageHint')))
+        : null
       if (findings.length === 0) {
-        return h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('installNoFindings'))
+        return coverageBlock
+          ? h('div', { className: 'dsh-vigil-audit-findings dsh-vigil-audit-details' },
+            coverageBlock,
+            h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('installNoFindings')))
+          : h('div', { className: 'dsh-vigil-dock-empty dsh-vigil-install-empty' }, t('installNoFindings'))
       }
       const severityKey = finding => (
         finding?.severity === 'review' ? 'review'
@@ -3683,6 +3862,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const total = totals[active] || items.length
       const riskyScan = (Number(audit?.blockers) || 0) > 0 || totals.blocker > 0
       return h('div', { className: 'dsh-vigil-audit-findings dsh-vigil-audit-details' },
+        coverageBlock,
         h('div', { className: 'dsh-vigil-audit-tabs', role: 'tablist' },
           tabs.map(key => h('button', {
             key,
@@ -3828,8 +4008,30 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const aiMetaParts = []
       if (aiTokens != null) aiMetaParts.push(t('aiAuditDetailTokens').replace('{tokens}', String(aiTokens)))
       if (ai?.cost != null) aiMetaParts.push(`¥${Number(ai.cost).toFixed(4)}`)
+      // Official/custom unit prices billed for this run (absent on old records).
+      if (ai?.prices && typeof ai.prices === 'object') {
+        const runOfficial = ai.prices.source !== 'custom'
+        const runSource = t(runOfficial ? 'aiAuditPricingSourceOfficial' : 'aiAuditPricingSourceCustom')
+        const runPeriod = ai.prices.peak === true ? t('aiAuditPricingPeak') : t('aiAuditPricingOffpeak')
+        aiMetaParts.push(t(runOfficial ? 'aiAuditPricingRunLine' : 'aiAuditPricingRunLineCustom')
+          .replace('{source}', runSource)
+          .replace('{period}', runPeriod)
+          .replace('{input}', formatPriceValue(ai.prices.input))
+          .replace('{output}', formatPriceValue(ai.prices.output)))
+      }
       if (typeof ai?.at === 'string' && ai.at !== '') aiMetaParts.push(formatWhen(ai.at))
       if (aiModelText !== '') aiMetaParts.push(aiModelText)
+      // Static blind spot: oversized files the scanner skipped (AI may still see
+      // truncated versions of them, so the wording keeps both facts distinct).
+      const oversized = oversizedCoverageOf(audit)
+      const coverageText = oversized.count > 0
+        ? t(oversized.sizeBytes != null ? 'aiAuditCoverageOversized' : 'aiAuditCoverageOversizedCount')
+          .replace('{count}', String(oversized.count))
+          .replace('{size}', oversized.sizeBytes != null ? formatCoverageSize(oversized.sizeBytes) : '')
+        : ''
+      const coverageTitle = oversized.count > 0
+        ? [t('aiAuditCoverageTitle'), ...oversized.items.map(item => item.path)].join('\n')
+        : undefined
       const staticGrade = blockers > 0
         ? { key: 'gradeHigh', kind: 'deny' }
         : review > 0 ? { key: 'gradeSuspicious', kind: 'ask' } : { key: 'gradeSafe', kind: 'allow' }
@@ -3861,7 +4063,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 role: 'status',
               }, t('auditCacheHit'))
               : null),
-          h('span', { className: 'dsh-vigil-audit-card-meta', title: metaText }, metaText)),
+          h('span', { className: 'dsh-vigil-audit-card-meta', title: metaText }, metaText),
+          coverageText !== ''
+            ? h('span', { className: 'dsh-vigil-audit-coverage', title: coverageTitle }, coverageText)
+            : null),
         h('span', {
           className: 'dsh-vigil-audit-grade',
           'data-kind': cardGrade,
@@ -4055,7 +4260,27 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
     function AiAuditCardActions(props) {
       const { t, feedState } = props
       const state = feedState?.data?.aiAudit ?? {}
+      // The feed carries the effective price (official at the current peak/off-peak,
+      // or the custom unit prices); old payloads may only have it on `last`.
+      const feedPrices = state.prices && typeof state.prices === 'object'
+        ? state.prices
+        : (state.last?.prices && typeof state.last.prices === 'object' ? state.last.prices : null)
+      const pricesLine = feedPrices
+        ? (() => {
+          const official = feedPrices.source !== 'custom'
+          const source = t(official ? 'aiAuditPricingSourceOfficial' : 'aiAuditPricingSourceCustom')
+          const period = feedPrices.peak === true ? t('aiAuditPricingPeak') : t('aiAuditPricingOffpeak')
+          return t(official ? 'aiAuditPricingCardLine' : 'aiAuditPricingCardLineCustom')
+            .replace('{source}', source)
+            .replace('{period}', period)
+            .replace('{input}', formatPriceValue(feedPrices.input))
+            .replace('{output}', formatPriceValue(feedPrices.output))
+        })()
+        : ''
       return [
+        pricesLine !== ''
+          ? h('p', { key: 'ai-audit-prices', className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line' }, pricesLine)
+          : null,
         state.last
           ? h('div', { key: 'ai-audit-actions', className: 'dsh-vigil-card-actions' },
             h('span', { className: 'dsh-vigil-meta' }, t('aiAuditLastRun')
@@ -4461,6 +4686,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         input: Number(configured?.prices?.input) || 0,
         output: Number(configured?.prices?.output) || 0,
       }))
+      // Official pricing is the default; `custom` uses the legacy manual unit
+      // prices below. The Host resolves the official table, so this state is
+      // only the UI choice plus the value written back to the config.
+      const [pricingMode, setPricingMode] = React.useState(() => (
+        configured?.pricing?.mode === 'custom' ? 'custom' : 'official'
+      ))
       const [offpeak, setOffpeak] = React.useState(() => ({
         start: configured?.offpeak?.start ?? '00:30',
         end: configured?.offpeak?.end ?? '08:30',
@@ -4489,6 +4720,8 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             setLogArguments(getPath(value, 'auditLog.logArguments') !== false)
             const loadedLocale = getPath(value, 'locale')
             setLocale(typeof loadedLocale === 'string' && LOCALE_FIELD.options.some(option => option.value === loadedLocale) ? loadedLocale : 'auto')
+            const loadedPricingMode = getPath(value, 'aiAudit.pricing.mode')
+            setPricingMode(loadedPricingMode === 'custom' ? 'custom' : 'official')
           } catch {
             // keep the defaults; the wizard can still save them
           } finally {
@@ -4512,7 +4745,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'estimate', dir, locale: currentUiLocale() }),
+              body: JSON.stringify({
+                action: 'estimate',
+                dir,
+                locale: currentUiLocale(),
+                // Structured coverage lets the Host tell the model which
+                // oversized files the static scan never read.
+                staticCoverage: audit?.coverage ?? null,
+              }),
             })
             const payload = await response.json().catch(() => null)
             if (!cancelled && response.ok && payload?.ok) setEstimate(payload.estimate)
@@ -4536,12 +4776,31 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         ? Math.round((((Number(estimate.inputTokens) || 0) / 1_000_000) * (Number(prices.input) || 0)
           + ((Number(estimate.outputTokens) || 0) / 1_000_000) * (Number(prices.output) || 0)) * 10000) / 10000
         : null
-      const estimateText = estimate
-        ? t('aiAuditEstimate')
-          .replace('{files}', String(estimate.files ?? 0))
-          .replace('{tokens}', String(estimatedTokens))
-          .replace('{cost}', localCost != null ? `¥${localCost.toFixed(4)}` : t('aiAuditNoPrice'))
+      // Official mode shows the Host-resolved official price (and falls back to
+      // the default DeepSeek Flash table when the estimate is unavailable).
+      // Custom mode never reads the server detail: it uses the local inputs.
+      const estimatePricing = estimate?.pricing && typeof estimate.pricing === 'object' ? estimate.pricing : null
+      const serverOfficialPricing = estimatePricing && estimatePricing.source !== 'custom' ? estimatePricing : null
+      const officialPricing = serverOfficialPricing ?? defaultOfficialFlashPricing()
+      const officialPeriod = officialPricing.peak === true ? t('aiAuditPricingPeak') : t('aiAuditPricingOffpeak')
+      const officialPricingLine = t('aiAuditPricingOfficialLine')
+        .replace('{period}', officialPeriod)
+        .replace('{input}', formatPriceValue(officialPricing.input))
+        .replace('{output}', formatPriceValue(officialPricing.output))
+        .replace('{hit}', formatPriceValue(officialPricing.hit))
+      const officialCost = estimate && serverOfficialPricing && estimate.cost != null && Number.isFinite(Number(estimate.cost))
+        ? Number(estimate.cost)
         : null
+      const estimateCost = estimate
+        ? (pricingMode === 'official' ? officialCost : localCost)
+        : null
+      const costText = estimateCost != null ? `¥${estimateCost.toFixed(4)}` : '—'
+      // The row is always rendered so a failed/unavailable estimate reads as an
+      // explicit em dash instead of silently disappearing.
+      const estimateText = t('aiAuditEstimate')
+        .replace('{files}', estimate ? String(estimate.files ?? 0) : '—')
+        .replace('{tokens}', estimate ? String(estimatedTokens) : '—')
+        .replace('{cost}', costText)
 
       const applyPreset = name => {
         setPreset(name)
@@ -4603,6 +4862,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             values['aiAudit.effort'] = aiEnabled ? route.effort : ''
             values['aiAudit.prices.input'] = Number(prices.input) || 0
             values['aiAudit.prices.output'] = Number(prices.output) || 0
+            values['aiAudit.pricing.mode'] = pricingMode === 'custom' ? 'custom' : 'official'
             values['aiAudit.offpeak.start'] = offpeak.start || '00:30'
             values['aiAudit.offpeak.end'] = offpeak.end || '08:30'
             values['aiAudit.maxFiles'] = Math.max(1, Math.round(Number(aiMaxFiles) || 80))
@@ -4617,7 +4877,13 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ action: 'run', dir: audit.dir, staticSummary: audit.text ?? null, locale: currentUiLocale() }),
+                body: JSON.stringify({
+                  action: 'run',
+                  dir: audit.dir,
+                  staticSummary: audit.text ?? null,
+                  staticCoverage: audit?.coverage ?? null,
+                  locale: currentUiLocale(),
+                }),
               })
               const payload = await response.json().catch(() => null)
               if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
@@ -4829,15 +5095,35 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               }, chevron(advancedOpen), t('oobeAiAdvanced'))),
             advancedOpen
               ? h('div', { className: 'dsh-vigil-oobe-advanced' },
-                priceField('price-input', 'labelAiAuditPriceInput', prices.input, value => setPrices(previous => ({ ...previous, input: value }))),
-                priceField('price-output', 'labelAiAuditPriceOutput', prices.output, value => setPrices(previous => ({ ...previous, output: value }))),
+                h('div', { className: 'dsh-vigil-oobe-field dsh-vigil-ai-pricing-mode' },
+                  h('span', { className: 'dsh-vigil-oobe-field-label' }, t('labelAiAuditPricingMode')),
+                  h('div', {
+                    className: 'dsh-vigil-oobe-mode',
+                    role: 'group',
+                    'aria-label': t('labelAiAuditPricingMode'),
+                  }, ['official', 'custom'].map(choice => h('button', {
+                    key: choice,
+                    type: 'button',
+                    className: 'dsh-vigil-chip',
+                    'data-active': pricingMode === choice ? 'true' : undefined,
+                    'aria-pressed': pricingMode === choice ? 'true' : 'false',
+                    disabled: busy,
+                    onClick: () => setPricingMode(choice),
+                  }, t(choice === 'official' ? 'optPricingOfficial' : 'optPricingCustom'))))),
+                pricingMode === 'official'
+                  ? h('p', { key: 'pricing-official-line', className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line' }, officialPricingLine)
+                  : h(React.Fragment, null,
+                    priceField('price-input', 'labelAiAuditPriceInput', prices.input, value => setPrices(previous => ({ ...previous, input: value }))),
+                    priceField('price-output', 'labelAiAuditPriceOutput', prices.output, value => setPrices(previous => ({ ...previous, output: value }))),
+                    h('p', { key: 'pricing-custom-note', className: 'dsh-vigil-meta' }, t('aiAuditPricingCustomOnly'))),
+                h('p', { key: 'pricing-mode-hint', className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line' }, t('hintAiAuditPricingMode')),
                 timeField('offpeak-start', 'labelAiAuditOffpeakStart', offpeak.start, value => setOffpeak(previous => ({ ...previous, start: value }))),
                 timeField('offpeak-end', 'labelAiAuditOffpeakEnd', offpeak.end, value => setOffpeak(previous => ({ ...previous, end: value }))),
                 numberField('ai-max-files', 'labelAiAuditMaxFiles', aiMaxFiles, setAiMaxFiles, { step: 10 }),
-                numberField('ai-max-bytes', 'labelAiAuditMaxBytes', aiMaxBytes, setAiMaxBytes, { step: 1024, min: 1024 }),
-                h('p', { key: 'price-note', className: 'dsh-vigil-meta' }, t('aiAuditPriceNote')))
+                numberField('ai-max-bytes', 'labelAiAuditMaxBytes', aiMaxBytes, setAiMaxBytes, { step: 1024, min: 1024 }))
               : null,
-            estimateText ? h('p', { className: 'dsh-vigil-meta' }, estimateText) : null,
+            // Always shown so a missing/failed estimate reads as "—", not blank.
+            h('p', { className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line', role: 'status' }, estimateText),
             hasAuditTarget
               ? h('div', { className: 'dsh-vigil-oobe-run' },
                 h('button', {
@@ -5062,7 +5348,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           headers: { 'content-type': 'application/json' },
           // Manual runs always hit the Host fresh (no cache skip); the locale
           // only selects the prompt language.
-          body: JSON.stringify({ action: 'run', dir, staticSummary, locale: currentUiLocale() }),
+          body: JSON.stringify({
+            action: 'run',
+            dir,
+            staticSummary,
+            // Keep the coverage contract in the prompt for manual runs too.
+            staticCoverage: audit?.coverage ?? null,
+            locale: currentUiLocale(),
+          }),
         })
         const payload = await response.json().catch(() => null)
         if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
@@ -6607,6 +6900,21 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-oobe-advanced-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: none; background: transparent; color: var(--dsw-alias-brand-primary); font: inherit; font-size: 12px; line-height: 18px; cursor: pointer; }
 .dsh-vigil-oobe-advanced-toggle:focus-visible { outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 1px; }
 .dsh-vigil-oobe-advanced { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-layer-2); }
+/* AI pricing: mode switch, the official auto-price explanation, and the
+   oversized-coverage hint. All rows wrap and break long paths on narrow screens. */
+.dsh-vigil-ai-pricing-mode { flex-wrap: wrap; }
+.dsh-vigil-ai-pricing-mode .dsh-vigil-oobe-field-label { flex: 1 1 118px; }
+.dsh-vigil-ai-pricing-line { margin: 0; min-width: 0; font-size: 11px; line-height: 17px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow-wrap: anywhere; }
+.dsh-vigil-audit-coverage { min-width: 0; max-width: 100%; font-size: 10.5px; line-height: 16px; color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-label-secondary)); overflow-wrap: anywhere; }
+.dsh-vigil-audit-coverage-detail { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0 0 10px; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-layer-2); }
+.dsh-vigil-audit-coverage-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.dsh-vigil-audit-coverage-title { flex: 0 1 auto; min-width: 0; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--dsw-alias-label-secondary); }
+.dsh-vigil-audit-coverage-count { flex: 1 1 auto; min-width: 0; font-size: 10.5px; line-height: 16px; color: var(--dsw-alias-state-warn-primary, var(--dsw-alias-label-secondary)); overflow-wrap: anywhere; }
+.dsh-vigil-audit-coverage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dsh-vigil-audit-coverage-item { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 11px; line-height: 16px; }
+.dsh-vigil-audit-coverage-path { flex: 1 1 auto; min-width: 0; font-family: var(--ds-font-family-code, ui-monospace, monospace); color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dsh-vigil-audit-coverage-size { flex: none; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
+.dsh-vigil-audit-coverage-hint { margin: 0; font-size: 10.5px; line-height: 16px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow-wrap: anywhere; }
 .dsh-vigil-oobe-run { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
 .dsh-vigil-oobe-footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 10px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .dsh-vigil-oobe-status { flex: 1; min-width: 0; margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); overflow-wrap: anywhere; }
@@ -6919,6 +7227,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
   .dsh-vigil-audit-ai { margin: 9px 14px 0 16px; }
   .dsh-vigil-audit-card-foot { padding: 9px 14px 10px 16px; }
   .dsh-vigil-audit-card-expanded { padding: 2px 14px 12px 16px; }
+  .dsh-vigil-ai-pricing-mode .dsh-vigil-oobe-field-label { flex-basis: 100%; }
+  .dsh-vigil-audit-coverage-detail { padding: 7px 8px; }
+  .dsh-vigil-audit-coverage-path { font-size: 10.5px; }
 }
 `
 

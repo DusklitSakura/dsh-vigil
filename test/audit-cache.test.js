@@ -58,13 +58,29 @@ test('fingerprint: deterministic across order/mtime, skips dependency dirs and f
     assert.equal(left.truncated, false)
     assert.equal(left.hash, right.hash, 'same content and paths must produce the same hash')
 
-    // Dependency/build trees are outside the audible content.
+    // Dependency/VCS trees are outside the audible content.
     mkdirSync(join(first, 'node_modules', 'dep'), { recursive: true })
     writeFileSync(join(first, 'node_modules', 'dep', 'index.js'), 'console.log("ignored")\n')
-    mkdirSync(join(first, 'dist'), { recursive: true })
-    writeFileSync(join(first, 'dist', 'bundle.js'), 'ignored')
+    mkdirSync(join(first, '.git'), { recursive: true })
+    writeFileSync(join(first, '.git', 'HEAD'), 'ref: refs/heads/main\n')
     const unchanged = await fingerprintDirectory(first)
     assert.equal(unchanged.hash, left.hash)
+
+    // Build output IS content: a rebuilt bundle must invalidate the verdict.
+    mkdirSync(join(first, 'dist'), { recursive: true })
+    writeFileSync(join(first, 'dist', 'bundle.js'), 'ignored')
+    const rebuilt = await fingerprintDirectory(first)
+    assert.notEqual(rebuilt.hash, left.hash, 'build output must be part of the fingerprint')
+    assert.equal(rebuilt.files, left.files + 1)
+
+    // `lib` is the common payload directory: a one-byte change must be visible.
+    mkdirSync(join(first, 'lib'), { recursive: true })
+    writeFileSync(join(first, 'lib', 'index.js'), 'export const v = 1\n')
+    const withLib = await fingerprintDirectory(first)
+    writeFileSync(join(first, 'lib', 'index.js'), 'export const v = 2\n')
+    const libChanged = await fingerprintDirectory(first)
+    assert.equal(withLib.files, rebuilt.files + 1)
+    assert.notEqual(libChanged.hash, withLib.hash, 'lib changes must change the fingerprint')
 
     // One changed byte changes the fingerprint.
     writeFileSync(join(first, 'src', 'index.js'), 'export const value = 2\n')
@@ -243,7 +259,7 @@ test('ai audit: fingerprint-bound full result, detail, locale override and cache
     /** @type {any[]} */
     const saved = []
     const service = createAiAudit({
-      config: { aiAudit: { enabled: true, when: 'always', prices: { input: 2, output: 8 }, maxFiles: 10, maxBytes: 100000 }, locale: 'zh' },
+      config: { aiAudit: { enabled: true, when: 'always', pricing: { mode: 'custom' }, prices: { input: 2, output: 8 }, maxFiles: 10, maxBytes: 100000 }, locale: 'zh' },
       paths: { stateDir: state, aiAuditDir: join(state, 'ai-audit') },
       getLlm: () => fakeLlm,
       locale: 'zh',
@@ -297,6 +313,9 @@ test('ai audit: fingerprint-bound full result, detail, locale override and cache
     }, {}, { limit: 10, installWatcher: { list: watcherList } })
     assert.equal(feed.installAudits[0].ai.findings, 1)
     assert.equal(feed.installAudits[0].ai.risk, 'medium')
+    assert.equal(feed.installAudits[0].ai.prices.source, 'custom')
+    assert.equal(feed.installAudits[0].ai.prices.currency, 'CNY')
+    assert.equal(typeof feed.installAudits[0].ai.prices.peak, 'boolean')
     assert.equal(feed.installAudits[0].ai.detail.findings[0].why, 'w')
     assert.equal(feed.installAudits[0].fingerprint.hash, expectedFingerprint.hash)
     assert.equal(feed.installAudits[0].cacheHit, false)
