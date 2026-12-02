@@ -465,6 +465,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRunFailed: 'AI 审计失败',
       aiAuditLastRun: '上次：{risk} · {count} 条发现{cost}',
       aiAuditTarget: '目标：{name}',
+      aiAuditPickTarget: '选择要检查的插件',
       aiAuditNoTarget: '暂无可审计的插件',
       aiAuditModelHint: '模型与时机也可在安装弹窗里选择；低价时段默认 00:30–08:30。',
       oobeModePreset: '快捷预设',
@@ -943,6 +944,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditRunFailed: 'AI audit failed',
       aiAuditLastRun: 'Last: {risk} · {count} findings{cost}',
       aiAuditTarget: 'Target: {name}',
+      aiAuditPickTarget: 'Choose a plugin to audit',
       aiAuditNoTarget: 'No plugin available to audit',
       aiAuditModelHint: 'Model and timing can also be chosen in the install dialog; the low-price window defaults to 00:30–08:30.',
       oobeModePreset: 'Quick presets',
@@ -3834,7 +3836,26 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const data = feedState?.data ?? {}
       const state = data.aiAudit ?? {}
       const audits = Array.isArray(data.installAudits) ? data.installAudits : []
-      const target = [...audits].reverse().find(audit => typeof audit?.dir === 'string' && audit.dir !== '') ?? null
+      const installed = Array.isArray(data.installScan?.installed) ? data.installScan.installed : []
+      // Manual run targets: scanned installs first, then every installed package
+      // with a resolved directory (so it works before any scan has happened).
+      const candidates = []
+      const seenDirs = new Set()
+      const pushCandidate = item => {
+        const dir = typeof item?.dir === 'string' ? item.dir : ''
+        if (dir === '' || seenDirs.has(dir)) return
+        seenDirs.add(dir)
+        candidates.push({
+          name: item.name,
+          version: item.version,
+          dir,
+          staticSummary: typeof item.text === 'string' ? item.text : null,
+        })
+      }
+      for (const audit of audits) pushCandidate(audit)
+      for (const row of installed) pushCandidate(row)
+      const [targetDir, setTargetDir] = React.useState('')
+      const target = candidates.find(item => item.dir === targetDir) ?? candidates[0] ?? null
       const [busy, setBusy] = React.useState(false)
       const [message, setMessage] = React.useState(null)
       const run = () => {
@@ -3847,7 +3868,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               method: 'POST',
               credentials: 'same-origin',
               headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ action: 'run', dir: target.dir, staticSummary: target.text ?? null }),
+              body: JSON.stringify({ action: 'run', dir: target.dir, staticSummary: target.staticSummary }),
             })
             const payload = await response.json().catch(() => null)
             if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
@@ -3867,6 +3888,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       }
       return [
         h('div', { key: 'ai-audit-actions', className: 'dsh-vigil-card-actions' },
+          candidates.length > 1
+            ? h('select', {
+              className: 'dsh-vigil-select',
+              value: target?.dir ?? '',
+              'aria-label': t('aiAuditPickTarget'),
+              onChange: event => setTargetDir(event.target.value),
+            }, ...candidates.map(item => h('option', { key: item.dir, value: item.dir }, `${item.name}@${item.version ?? ''}`)))
+            : null,
           h('button', { type: 'button', className: 'dsh-vigil-button', disabled: busy || !target, onClick: run },
             busy ? t('aiAuditRunning') : t('aiAuditRunNow')),
           state.last

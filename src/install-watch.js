@@ -341,7 +341,13 @@ export function createInstallWatcher(options = {}) {
   /** Installed dependencies across profiles, for the settings page list. */
   function installed() {
     return [...collectDependencies().values()]
-      .map(entry => ({ name: entry.name, version: entry.version, profile: basename(entry.profileDir) }))
+      .map(entry => ({
+        name: entry.name,
+        version: entry.version,
+        profile: basename(entry.profileDir),
+        /** Resolved package directory, used by the manual AI audit picker. */
+        dir: locateInstalled(entry.profileDir, entry.name)?.dir ?? null,
+      }))
       .sort((left, right) => left.name.localeCompare(right.name))
   }
 
