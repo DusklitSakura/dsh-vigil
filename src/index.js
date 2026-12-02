@@ -290,6 +290,9 @@ export async function apply(ctx, config) {
     const service = runtime?.aiAudit
     if (!service || typeof service.enabled !== 'function' || !service.enabled()) return
     if (typeof entry?.dir !== 'string' || entry.dir === '') return
+    // Manual re-scans are an explicit user action and must never spend tokens
+    // on their own; only automatic install/update scans may auto-audit.
+    if (entry?.scanReason === 'manual') return
     const decision = service.shouldAutoRun()
     if (!decision.run) {
       service.defer(entry.dir, decision.reason)
