@@ -19,6 +19,8 @@ import {
   usageTokens,
 } from '../src/ai-audit.js'
 import { createAiAuditRoute } from '../src/ai-audit-route.js'
+import { buildAuditFeed } from '../src/audit-feed.js'
+import { resolveConfig } from '../src/config.js'
 
 function tempDir() {
   const dir = join(tmpdir(), `dsh-vigil-ai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
@@ -113,6 +115,56 @@ test('ai audit: run uses the llm service, records usage/cost and persists the re
     rmSync(dir, { recursive: true, force: true })
     rmSync(state, { recursive: true, force: true })
   }
+})
+
+test('ai audit: auto-run decision, deferred queue and config defaults', () => {
+  const state = tempDir()
+  try {
+    const service = createAiAudit({
+      config: { aiAudit: { enabled: true, when: 'offpeak', offpeak: { start: '00:30', end: '08:30' } }, locale: 'zh' },
+      paths: { stateDir: state, aiAuditDir: join(state, 'ai-audit') },
+      getLlm: () => null,
+      locale: 'zh',
+    })
+    assert.equal(service.shouldAutoRun(new Date(2026, 0, 1, 2, 0)).run, true)
+    assert.equal(service.shouldAutoRun(new Date(2026, 0, 1, 12, 0)).run, false)
+    service.defer('D:/pending', 'outside-window')
+    const pending = service.takeDeferred()
+    assert.equal(pending.length, 1)
+    assert.equal(pending[0].dir, 'D:/pending')
+    assert.equal(service.takeDeferred().length, 0)
+  } finally {
+    rmSync(state, { recursive: true, force: true })
+  }
+  const { config, warnings } = resolveConfig({ aiAudit: { when: 'sometimes' } })
+  assert.equal(config.aiAudit.enabled, false)
+  assert.equal(config.aiAudit.when, 'offpeak')
+  assert.ok(warnings.some(warning => String(warning).includes('aiAudit.when')))
+  assert.match(config.paths.aiAuditDir.replace(/\\/g, '/'), /vigil\/ai-audit$/)
+})
+
+test('feed: install audits carry the matching AI audit result', () => {
+  const runtime = {
+    config: { mode: 'enforce', locale: 'zh', notify: {}, killSwitch: {}, auditLog: {} },
+    audit: { read: () => [] },
+    aiAudit: {
+      summary: () => ({
+        enabled: true,
+        recent: [{ plugin: { name: 'demo', version: '1.0.0' }, risk: 'high', findings: 2, summary: 's', cost: 0.01, at: 'x' }],
+      }),
+    },
+  }
+  const deps = {
+    installWatcher: {
+      list: () => [
+        { name: 'demo', version: '1.0.0', at: 'x' },
+        { name: 'other', version: '2.0.0', at: 'y' },
+      ],
+    },
+  }
+  const feed = buildAuditFeed(runtime, deps, { limit: 10, installWatcher: deps.installWatcher })
+  assert.equal(feed.installAudits[0].ai.risk, 'high')
+  assert.equal(feed.installAudits[1].ai, undefined)
 })
 
 test('ai audit: route exposes status/catalog/estimate/run', async () => {
