@@ -1738,6 +1738,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const triggerRef = React.useRef(null)
       const popoverRef = React.useRef(null)
       const current = options.find(option => option.value === value) ?? options[0]
+      const labelOf = option => (option && option.labelKey ? t(option.labelKey) : String(option?.label ?? option?.value ?? ''))
 
       const place = React.useCallback(() => {
         const element = triggerRef.current
@@ -1815,7 +1816,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             }
           },
         },
-        h('span', { className: 'dsh-vigil-select-value' }, t(current.labelKey)),
+        h('span', { className: 'dsh-vigil-select-value' }, labelOf(current)),
         h('svg', { className: 'dsh-vigil-select-chevron', viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': true },
           h('path', { d: 'M4 6.5 8 10.5 12 6.5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' })),
         ),
@@ -1850,7 +1851,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 triggerRef.current?.focus()
               },
             },
-            h('span', null, t(option.labelKey)),
+            h('span', null, labelOf(option)),
             selected
               ? h('svg', { className: 'dsh-vigil-select-check', viewBox: '0 0 16 16', width: 12, height: 12, 'aria-hidden': true },
                 h('path', { d: 'M3.5 8.5 6.5 11.5 12.5 4.5', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' }))
@@ -3774,6 +3775,9 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
      * @returns {'zh'|'en'}
      */
     let localeRuntime = null
+    // The OOBE/overlay components live outside `apply`, so they cannot close
+    // over its `ctx` parameter. Keep the client context on the module scope.
+    let pluginCtx = null
     function currentUiLocale() {
       try {
         const snapshot = typeof localeRuntime?.getLocale === 'function'
@@ -4486,7 +4490,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         setResult(null)
         try {
           const enabled = when !== 'never'
-          await savePartialConfig(ctx, {
+          await savePartialConfig(pluginCtx, {
             'aiAudit.enabled': enabled,
             'aiAudit.when': when === 'always' ? 'always' : 'offpeak',
             'aiAudit.provider': enabled ? (currentProvider?.id ?? '') : '',
@@ -4672,7 +4676,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         let cancelled = false
         void (async () => {
           try {
-            const view = await loadView(ctx)
+            const view = await loadView(pluginCtx)
             if (cancelled || !view?.value) return
             const value = view.value
             setMaxFiles(Number(getPath(value, 'deleteGuard.thresholds.maxFiles')) || 1000)
@@ -4707,7 +4711,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               'auditLog.logArguments': logArguments === true,
               locale,
             }
-            await savePartialConfig(ctx, values)
+            await savePartialConfig(pluginCtx, values)
             await refreshFeed()
             setMessage(t('installOobeSaved'))
           } catch (error) {
@@ -4839,7 +4843,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         let cancelled = false
         void (async () => {
           try {
-            const view = await loadView(ctx)
+            const view = await loadView(pluginCtx)
             const value = view?.value
             if (cancelled || !value) return
             setMaxFiles(Number(getPath(value, 'deleteGuard.thresholds.maxFiles')) || 1000)
@@ -4929,12 +4933,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         ? (pricingMode === 'official' ? officialCost : localCost)
         : null
       const costText = estimateCost != null ? `¥${estimateCost.toFixed(4)}` : '—'
-      // The row is always rendered so a failed/unavailable estimate reads as an
-      // explicit em dash instead of silently disappearing.
-      const estimateText = t('aiAuditEstimate')
-        .replace('{files}', estimate ? String(estimate.files ?? 0) : '—')
-        .replace('{tokens}', estimate ? String(estimatedTokens) : '—')
-        .replace('{cost}', costText)
+      const estimateText = estimate
+        ? t('aiAuditEstimate')
+          .replace('{files}', String(estimate.files ?? 0))
+          .replace('{tokens}', String(estimatedTokens))
+          .replace('{cost}', costText)
+        : ''
 
       const applyPreset = name => {
         setPreset(name)
@@ -4959,7 +4963,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           try {
             // Remember the decision so the wizard is not shown again; the
             // settings keep their current values.
-            await savePartialConfig(ctx, { 'oobe.completedAt': new Date().toISOString() })
+            await savePartialConfig(pluginCtx, { 'oobe.completedAt': new Date().toISOString() })
             await refreshFeed()
             onDone?.()
           } catch (error) {
@@ -5004,7 +5008,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             values['aiAudit.maxBytes'] = Math.max(1024, Math.round(Number(aiMaxBytes) || 262144))
             values['aiAudit.configuredAt'] = new Date().toISOString()
             values['oobe.completedAt'] = new Date().toISOString()
-            await savePartialConfig(ctx, values)
+            await savePartialConfig(pluginCtx, values)
             await refreshFeed()
             onChanged?.()
             if (runThis && aiEnabled && hasAuditTarget) {
@@ -5126,13 +5130,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 
       const localeRow = h('div', { key: 'locale', className: 'dsh-vigil-oobe-field' },
         h('span', { className: 'dsh-vigil-oobe-field-label' }, t('labelLocale')),
-        h('select', {
-          className: 'dsh-vigil-select',
+        h(SelectControl, {
           value: locale,
-          'aria-label': t('labelLocale'),
+          options: LOCALE_FIELD.options,
+          t,
+          label: t('labelLocale'),
           disabled: busy,
-          onChange: event => setLocale(event.target.value),
-        }, ...LOCALE_FIELD.options.map(option => h('option', { key: option.value, value: option.value }, t(option.labelKey)))))
+          onChange: next => setLocale(next),
+        }))
 
       const policyBody = h('div', { key: 'policy', className: 'dsh-vigil-oobe-body' },
         h('div', { className: 'dsh-vigil-ai-oobe-choices dsh-vigil-oobe-mode', role: 'group', 'aria-label': t('oobeStepPolicy') },
@@ -5191,28 +5196,34 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const modelPicker = providers.length === 0
         ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoModels'))
         : h(React.Fragment, null,
-          h('select', {
-            className: 'dsh-vigil-select',
+          h(SelectControl, {
             value: currentProvider?.id ?? '',
-            'aria-label': t('aiAuditProvider'),
+            options: providers.map(provider => ({ value: provider.id, label: provider.name })),
+            t,
+            label: t('aiAuditProvider'),
             disabled: busy,
-            onChange: event => setRoute({ provider: event.target.value, model: '', effort: '' }),
-          }, ...providers.map(provider => h('option', { key: provider.id, value: provider.id }, provider.name))),
-          h('select', {
-            className: 'dsh-vigil-select',
+            onChange: next => setRoute({ provider: next, model: '', effort: '' }),
+          }),
+          h(SelectControl, {
             value: currentModel?.id ?? '',
-            'aria-label': t('aiAuditModel'),
+            options: models.map(model => ({ value: model.id, label: model.name })),
+            t,
+            label: t('aiAuditModel'),
             disabled: busy,
-            onChange: event => setRoute(previous => ({ ...previous, model: event.target.value, effort: '' })),
-          }, ...models.map(model => h('option', { key: model.id, value: model.id }, model.name))),
+            onChange: next => setRoute(previous => ({ ...previous, model: next, effort: '' })),
+          }),
           efforts.length > 0
-            ? h('select', {
-              className: 'dsh-vigil-select',
+            ? h(SelectControl, {
               value: route.effort,
-              'aria-label': t('aiAuditEffort'),
+              options: [
+                { value: '', label: t('aiAuditEffortDefault') },
+                ...efforts.map(effort => ({ value: effort.id, label: effort.name })),
+              ],
+              t,
+              label: t('aiAuditEffort'),
               disabled: busy,
-              onChange: event => setRoute(previous => ({ ...previous, effort: event.target.value })),
-            }, h('option', { value: '' }, t('aiAuditEffortDefault')), ...efforts.map(effort => h('option', { key: effort.id, value: effort.id }, effort.name)))
+              onChange: next => setRoute(previous => ({ ...previous, effort: next })),
+            })
             : null)
 
       const aiBody = h('div', { key: 'ai', className: 'dsh-vigil-oobe-body' },
@@ -5268,8 +5279,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                   { step: 1, min: 1 },
                 ))
               : null,
-            // Always shown so a missing/failed estimate reads as "—", not blank.
-            h('p', { className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line', role: 'status' }, estimateText),
+            // Only show the estimate once a target plugin produced one.
+            hasAuditTarget && estimateText !== ''
+              ? h('p', { className: 'dsh-vigil-meta dsh-vigil-ai-pricing-line', role: 'status' }, estimateText)
+              : null,
             hasAuditTarget
               ? h('div', { className: 'dsh-vigil-oobe-run' },
                 h('button', {
@@ -5400,7 +5413,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           if (event.target === event.currentTarget) close()
         },
       },
-      h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }), h('div', { className: 'dsh-vigil-modal dsh-vigil-modal-full dsh-vigil-install-modal' },
+      h(VigilStyleTag, { key: 'dsh-vigil-shared-style' }), h('div', {
+        className: 'dsh-vigil-modal dsh-vigil-install-modal'
+          + (alerts.length > 0 ? ' dsh-vigil-modal-full' : ' dsh-vigil-oobe-modal'),
+      },
         h('img', {
           className: 'dsh-vigil-install-mascot',
           src: SETTINGS_WATERMARK_URI,
@@ -5434,7 +5450,10 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             h('svg', { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true },
               h('path', { d: 'M4 4 12 12 M12 4 4 12', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))),
         ),
-        h('div', { className: 'dsh-vigil-modal-body dsh-vigil-modal-body-fill dsh-vigil-install-modal-body' },
+        h('div', {
+          className: 'dsh-vigil-modal-body dsh-vigil-install-modal-body'
+            + (alerts.length > 0 ? ' dsh-vigil-modal-body-fill' : ''),
+        },
           needsOobe
             ? h(InstallOobe, {
               t,
@@ -5459,10 +5478,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               }))))
             : null,
         ),
-        h('div', { className: 'dsh-vigil-modal-foot dsh-vigil-install-modal-foot' },
-          message ? h('span', { className: 'dsh-vigil-dock-count dsh-vigil-install-modal-message', role: 'status' }, message) : null,
-          h('button', { type: 'button', className: 'dsh-vigil-button', onClick: close }, alerts.length > 0 ? t('installLater') : t('auditClose')),
-        ),
+        alerts.length > 0
+          ? h('div', { className: 'dsh-vigil-modal-foot dsh-vigil-install-modal-foot' },
+            message ? h('span', { className: 'dsh-vigil-dock-count dsh-vigil-install-modal-message', role: 'status' }, message) : null,
+            h('button', { type: 'button', className: 'dsh-vigil-button', onClick: close }, t('installLater')),
+          )
+          : null,
       ))
       return typeof createPortal === 'function' ? createPortal(dialog, document.body) : dialog
     }
@@ -7368,6 +7389,18 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
 .dsh-vigil-install-modal { width: min(1120px, calc(100vw - 48px)); max-width: 100%; }
 .dsh-vigil-install-modal-head { align-items: center; gap: 14px; padding: 18px 20px 14px; }
 .dsh-vigil-install-modal-head .dsh-vigil-modal-illustration { width: 48px; height: 48px; }
+/* OOBE-only dialog: compact card, not a full-screen shell with empty space. */
+.dsh-vigil-oobe-modal { width: min(760px, calc(100vw - 40px)); max-width: min(760px, calc(100vw - 40px)); }
+.dsh-vigil-oobe-modal .dsh-vigil-install-modal-head { padding: 14px 18px 8px; gap: 12px; }
+.dsh-vigil-oobe-modal .dsh-vigil-install-modal-body { padding: 8px 18px 12px; }
+.dsh-vigil-oobe-modal .dsh-vigil-ai-oobe { margin: 0; padding: 10px 12px; }
+.dsh-vigil-oobe-modal .dsh-vigil-oobe-body { gap: 8px; }
+.dsh-vigil-oobe-modal .dsh-vigil-oobe-card { padding: 9px 11px; }
+.dsh-vigil-oobe-modal .dsh-vigil-install-mascot { width: 132px; height: 132px; right: -10px; bottom: -12px; opacity: 0.10; }
+.dsh-vigil-oobe-modal .dsh-vigil-oobe-steps { margin: 0 0 2px; }
+.dsh-vigil-oobe-modal .dsh-vigil-tab { height: 28px; padding: 0 10px; font-size: 12px; }
+.dsh-vigil-oobe-modal .dsh-vigil-oobe-footer { padding-top: 8px; }
+.dsh-vigil-oobe-modal .dsh-vigil-install-modal-head .dsh-vigil-modal-illustration { width: 40px; height: 40px; }
 /* Mascot from the three inlined illustrations: soft corner decoration. */
 .dsh-vigil-install-modal { position: relative; overflow: hidden; }
 .dsh-vigil-install-mascot { position: absolute; right: -12px; bottom: -16px; width: 176px; height: 176px; object-fit: contain; opacity: 0.12; pointer-events: none; user-select: none; z-index: 0; }
@@ -7426,6 +7459,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         // dictionaries bind through instead of guessing from navigator; the
         // Host preference may differ from the browser language.
         localeRuntime = ctx.locale
+        pluginCtx = ctx
         ctx.effect(() => {
       ensureSharedStyle()
       return () => {
