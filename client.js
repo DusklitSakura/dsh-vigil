@@ -5557,6 +5557,31 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         setAlerts(audits.filter((audit, index) => fresh.has(signatures[index])))
       }, [data])
 
+      // The AI audit runs asynchronously after the static one (and the modal is
+      // already open). Merge late AI verdicts into the alerts already shown so
+      // the card updates without closing/reopening the dialog.
+      React.useEffect(() => {
+        const audits = Array.isArray(data?.installAudits) ? data.installAudits : []
+        if (audits.length === 0) return
+        setAlerts(previous => {
+          let changed = false
+          const next = previous.map(alert => {
+            const fresh = audits.find(item => item?.name === alert.name
+              && String(item?.version ?? '') === String(alert.version ?? ''))
+            if (!fresh?.ai) return alert
+            if (JSON.stringify(fresh.ai) === JSON.stringify(alert.ai ?? null)) return alert
+            changed = true
+            return {
+              ...alert,
+              ai: fresh.ai,
+              cacheHit: fresh.cacheHit ?? alert.cacheHit,
+              coverage: fresh.coverage ?? alert.coverage,
+            }
+          })
+          return changed ? next : previous
+        })
+      }, [data])
+
       const rescan = audit => {
         if (busy || !audit) return
         setBusy(true)
