@@ -240,6 +240,8 @@ export function createInterceptor(options) {
       // 2c. Install-time static audit for tool-mediated plugin installs. A local
       // path can be audited before the package manager touches it; registry/git
       // specs are audited after install by the install watcher.
+      /** @type {any} */
+      let installAuditTarget = null
       if (MANAGER_TOOL.test(toolName)) {
         const action = String(args.action ?? '').toLowerCase()
         if (/install|update|upgrade/.test(action)) {
@@ -270,6 +272,12 @@ export function createInterceptor(options) {
                 ruleIds.push('VG-AUDIT-02')
               } else {
                 const scanSummary = summarizeInstallScan(report, { target: target.spec, dir: target.dir })
+                installAuditTarget = {
+                  dir: target.dir,
+                  target: target.spec,
+                  staticSummary: scanSummary.text,
+                  staticCoverage: scanSummary.coverage ?? null,
+                }
                 ruleIds.push('VG-AUDIT-01')
                 reasons.push(scanSummary.text)
                 if (scanSummary.blockers > 0) {
@@ -388,6 +396,7 @@ export function createInterceptor(options) {
               sage: sageMetadata,
               sessionId,
               signal: exec?.signal,
+              extra: installAuditTarget ? { auditTarget: installAuditTarget } : undefined,
             })
             if (outcome.action === 'allow') {
               finalKind = 'allow'

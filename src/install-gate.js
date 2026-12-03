@@ -270,10 +270,10 @@ export function createInstallGate(options = {}) {
     if (summary.blockers > 0) {
       const riskList = summary.blockerReasons.length > 0 ? summary.blockerReasons : summary.reasons
       const risk = riskList.length > 0 ? riskList.slice(0, 3).join('；') : '存在高风险代码'
-      return askOrDeny('VG-AUDIT-01', `该插件有 ${summary.blockers} 个高危命中：${risk}。是否继续安装？`, target, context, evidenceCode(summary))
+      return askOrDeny('VG-AUDIT-01', `该插件有 ${summary.blockers} 个高危命中：${risk}。是否继续安装？`, target, context, evidenceCode(summary), { staticSummary: summary.text, staticCoverage: summary.coverage })
     }
     if (summary.incomplete) {
-      return askOrDeny('VG-AUDIT-02', `静态审计未能覆盖该插件的全部文件：${summary.coverageNote}。是否仍要继续安装？`, target, context, evidenceCode(summary))
+      return askOrDeny('VG-AUDIT-02', `静态审计未能覆盖该插件的全部文件：${summary.coverageNote}。是否仍要继续安装？`, target, context, evidenceCode(summary), { staticSummary: summary.text, staticCoverage: summary.coverage })
     }
 
     const vulnerabilities = Array.isArray(report.findings) ? report.findings.filter(finding => finding.ruleId === 'VG-SUP-12') : []
@@ -396,9 +396,10 @@ export function createInstallGate(options = {}) {
    * @param {{ spec: string, dir: string }} target
    * @param {{ sessionId?: string|null, signal?: AbortSignal }} context
    * @param {{ language: string, text: string } | null} [code] highlighted evidence
+   * @param {{ staticSummary?: string|null, staticCoverage?: object|null }} [audit]
    * @returns {Promise<{ action: 'allow'|'deny', dir: string|null, reason: string }>}
    */
-  async function askOrDeny(ruleId, reason, target, context, code = null) {
+  async function askOrDeny(ruleId, reason, target, context, code = null, audit = null) {
     const answer = options.approval && typeof options.approval.request === 'function'
       ? await options.approval.request({
         tool: 'plugin_manager',
@@ -408,6 +409,14 @@ export function createInstallGate(options = {}) {
         ruleIds: [ruleId],
         sessionId: context.sessionId ?? null,
         signal: context.signal,
+        extra: {
+          auditTarget: {
+            dir: target.dir,
+            target: target.spec,
+            staticSummary: typeof audit?.staticSummary === 'string' ? audit.staticSummary : null,
+            staticCoverage: audit?.staticCoverage ?? null,
+          },
+        },
       })
       : { action: 'deny', scope: 'unavailable' }
     if (answer?.action === 'allow') return { action: 'allow', dir: target.dir, reason }

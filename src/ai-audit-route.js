@@ -110,6 +110,27 @@ export function createAiAuditRoute(deps) {
       const staticCoverage = body?.staticCoverage && typeof body.staticCoverage === 'object' && !Array.isArray(body.staticCoverage)
         ? body.staticCoverage
         : null
+      if (action === 'auto-run') {
+        // Used by the install confirmation dialog: follow the same always /
+        // off-peak / never decision as the automatic post-install audit.
+        try {
+          if (typeof service.enabled === 'function' && !service.enabled()) {
+            return json({ ok: true, action, skipped: 'disabled' })
+          }
+          const decision = typeof service.shouldAutoRun === 'function' ? service.shouldAutoRun() : { run: true }
+          if (!decision?.run) return json({ ok: true, action, skipped: 'offpeak', reason: decision?.reason ?? null })
+          const result = await service.run({
+            dir,
+            locale,
+            reason: 'install-approval',
+            staticSummary: typeof body?.staticSummary === 'string' ? body.staticSummary : null,
+            staticCoverage,
+          })
+          return json({ ok: true, action, result })
+        } catch (error) {
+          return json({ ok: false, action, error: error instanceof Error ? error.message : String(error) }, 502)
+        }
+      }
       if (action === 'estimate') {
         try {
           return json({ ok: true, action, estimate: await service.estimate(dir, undefined, locale, staticCoverage) })

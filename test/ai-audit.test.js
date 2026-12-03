@@ -674,3 +674,38 @@ test('ai audit: summary prices never show stale zero custom prices in official m
     rmSync(state, { recursive: true, force: true })
   }
 })
+
+test('ai audit route: auto-run follows enabled/when and can be forced', async () => {
+  const makeRoute = service => createAiAuditRoute({ getAiAudit: () => service })
+  const call = (route, body) => route.fetch(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }))
+
+  let runs = 0
+  const disabled = makeRoute({
+    enabled: () => false,
+    shouldAutoRun: () => ({ run: false, reason: 'disabled' }),
+    run: async () => { runs += 1 },
+  })
+  const disabledBody = await (await call(disabled, { action: 'auto-run', dir: '/tmp/x' })).json()
+  assert.equal(disabledBody.ok, true)
+  assert.equal(disabledBody.skipped, 'disabled')
+  assert.equal(runs, 0)
+
+  const gated = makeRoute({
+    enabled: () => true,
+    shouldAutoRun: () => ({ run: false, reason: 'outside-window' }),
+    run: async () => { runs += 1 },
+  })
+  const gatedBody = await (await call(gated, { action: 'auto-run', dir: '/tmp/x' })).json()
+  assert.equal(gatedBody.skipped, 'offpeak')
+  assert.equal(runs, 0)
+
+  const forced = makeRoute({
+    enabled: () => true,
+    shouldAutoRun: () => ({ run: false, reason: 'outside-window' }),
+    run: async input => { runs += 1; return { dir: input.dir, reason: input.reason } },
+  })
+  const forcedBody = await (await call(forced, { action: 'run', dir: '/tmp/x' })).json()
+  assert.equal(forcedBody.ok, true)
+  assert.equal(forcedBody.result.reason, undefined)
+  assert.equal(runs, 1)
+})

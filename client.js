@@ -365,6 +365,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       promptCommandLabel: '命令',
       promptEvidenceLabel: '命中代码',
       promptAdvice: '建议',
+      promptAiLabel: 'AI 解析',
+      promptAiRunning: 'AI 解析中…',
+      promptAiResult: 'AI：{risk} · {count} 条发现{cost}',
+      promptAiOffpeak: '当前不在低价时段：按设置本次仅做静态审计',
+      promptAiDisabled: 'AI 审计未启用：本次仅做静态审计',
+      promptAiForce: '强制 AI 解析',
       promptAdviceBackup: '先排查失败原因（空间不足、文件被占用、权限）。能承受丢失就选「不备份继续删除」，否则选「取消删除」。',
       promptAdviceRisky: '建议拒绝。确认命令与目标确实是你本意后，再选择「允许一次」。',
       promptAdviceGeneric: '建议先确认来源与影响；不确定时选「拒绝」，确认后可选「允许一次」。',
@@ -919,6 +925,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       promptCommandLabel: 'Command',
       promptEvidenceLabel: 'Flagged code',
       promptAdvice: 'Advice',
+      promptAiLabel: 'AI analysis',
+      promptAiRunning: 'Analysing with AI…',
+      promptAiResult: 'AI: {risk} · {count} findings{cost}',
+      promptAiOffpeak: 'Outside the low-price window: static audit only for this request',
+      promptAiDisabled: 'AI audit is disabled: static audit only',
+      promptAiForce: 'Run AI analysis anyway',
       promptAdviceBackup: 'Check why the copy failed first (space, locks, permissions). Delete without backup only if you can lose the data; otherwise cancel.',
       promptAdviceRisky: 'Recommend denying. Choose "Allow once" only after confirming the command and target are yours.',
       promptAdviceGeneric: 'Confirm the source and impact first; deny if unsure, allow once only after checking.',
@@ -3072,7 +3084,61 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const [now, setNow] = React.useState(() => Date.now())
       const [dismissedId, setDismissedId] = React.useState(null)
       const [allowSessionConfirm, setAllowSessionConfirm] = React.useState(false)
+      const [aiBusy, setAiBusy] = React.useState(false)
+      const [aiResult, setAiResult] = React.useState(null)
+      const [aiSkipped, setAiSkipped] = React.useState(null)
+      const [aiMessage, setAiMessage] = React.useState(null)
       const pendingId = pending[0]?.id ?? null
+      const activeAuditTarget = pending[0]?.extra?.auditTarget && typeof pending[0].extra.auditTarget.dir === 'string'
+        ? pending[0].extra.auditTarget
+        : null
+
+      /**
+       * Ask the Host to analyse the pending local install. `auto-run` follows the
+       * configured always / off-peak / never decision; `run` forces it.
+       */
+      const runAiInDialog = async (target, force) => {
+        if (!target || typeof target.dir !== 'string' || target.dir === '') return
+        setAiBusy(true)
+        setAiMessage(null)
+        try {
+          const response = await fetch(AI_AUDIT_PATH, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              action: force ? 'run' : 'auto-run',
+              dir: target.dir,
+              locale: currentUiLocale(),
+              staticSummary: typeof target.staticSummary === 'string' ? target.staticSummary : null,
+              staticCoverage: target.staticCoverage ?? null,
+            }),
+          })
+          const payload = await response.json().catch(() => null)
+          if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+          if (payload.skipped) {
+            setAiSkipped(payload.skipped)
+            setAiResult(null)
+          } else {
+            setAiResult(payload.result ?? null)
+            setAiSkipped(null)
+          }
+        } catch (error) {
+          setAiMessage(`${t('aiAuditRunFailed')}：${error instanceof Error ? error.message : String(error)}`)
+        } finally {
+          setAiBusy(false)
+        }
+      }
+
+      React.useEffect(() => {
+        setAiResult(null)
+        setAiSkipped(null)
+        setAiMessage(null)
+        const target = pending[0]?.extra?.auditTarget
+        if (!target || typeof target.dir !== 'string' || target.dir === '') return
+        void runAiInDialog(target, false)
+        // Only the request identity changes should restart the analysis.
+      }, [pendingId])
       const isPresented = pending.length > 0 && dismissedId !== pending[0]?.id
       const modalRef = useModalFocus(isPresented, () => {
         const first = pending[0]
@@ -3177,6 +3243,37 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               'data-risky': approvalRisky(active) ? 'true' : undefined,
             }, approvalAdvice(active, t)),
           ),
+          activeAuditTarget
+            ? h('div', { className: 'dsh-vigil-dialog-section' },
+              h('div', { className: 'dsh-vigil-dialog-label' }, t('promptAiLabel')),
+              aiResult
+                ? h(React.Fragment, null,
+                  h('div', { className: 'dsh-vigil-dialog-text dsh-vigil-dialog-text-strong' },
+                    t('promptAiResult')
+                      .replace('{risk}', aiAuditRiskLabel(aiResult.result?.risk, t))
+                      .replace('{count}', String(Array.isArray(aiResult.result?.findings) ? aiResult.result.findings.length : 0))
+                      .replace('{cost}', aiResult.cost != null ? ` · ¥${Number(aiResult.cost).toFixed(4)}` : '')),
+                  aiResult.result?.summary
+                    ? h('div', { className: 'dsh-vigil-dialog-text' }, aiResult.result.summary)
+                    : null)
+                : aiBusy
+                  ? h('div', { className: 'dsh-vigil-dialog-text' }, t('promptAiRunning'))
+                  : aiSkipped === 'disabled'
+                    ? h('div', { className: 'dsh-vigil-dialog-text' }, t('promptAiDisabled'))
+                    : aiSkipped
+                      ? h('div', { className: 'dsh-vigil-dialog-text' }, t('promptAiOffpeak'))
+                      : aiMessage
+                        ? h('div', { className: 'dsh-vigil-dialog-text' }, aiMessage)
+                        : null,
+              (aiSkipped && aiSkipped !== 'disabled') || aiMessage
+                ? h('button', {
+                  type: 'button',
+                  className: 'dsh-vigil-dialog-button',
+                  disabled: busy || aiBusy,
+                  onClick: () => { void runAiInDialog(activeAuditTarget, true) },
+                }, t('promptAiForce'))
+                : null)
+            : null,
           h('div', { className: 'dsh-vigil-dialog-meta' },
             [
               active.ruleIds?.length ? active.ruleIds.join(' · ') : null,

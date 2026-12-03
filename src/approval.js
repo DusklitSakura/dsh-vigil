@@ -93,6 +93,8 @@ export function createApprovalQueue(options = {}) {
       sage: input.sage ?? null,
       sessionId: input.sessionId ?? null,
       purpose: typeof input.purpose === 'string' ? input.purpose : null,
+      /** Optional JSON-safe context (e.g. the install target for AI analysis). */
+      extra: input.extra && typeof input.extra === 'object' && !Array.isArray(input.extra) ? input.extra : null,
       createdAt: nowIso(),
       expiresAt: new Date(Date.now() + Math.max(5_000, Number(getTimeoutMs()) || DEFAULT_TIMEOUT_MS)).toISOString(),
     }
@@ -291,6 +293,7 @@ export function createApprovalQueue(options = {}) {
       sage: entry.sage,
       session: entry.sessionId,
       purpose: entry.purpose ?? null,
+      extra: entry.extra ?? null,
       createdAt: entry.createdAt,
       expiresAt: entry.expiresAt,
     }))
