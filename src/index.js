@@ -557,6 +557,33 @@ export async function apply(ctx, config) {
   }
 
   /**
+   * Runtime system-prompt audit: DSH exposes a per-step `system-prompt/assemble`
+   * waterfall. Sections contributed by plugins are scanned for instruction
+   * override / concealment / exfiltration patterns; the prompt is never changed.
+   */
+  try {
+    const attachPromptAudit = child => {
+      if (typeof child?.on !== 'function') return undefined
+      const off = child.on('system-prompt/assemble', async (assembly, context, next) => {
+        try {
+          runtime?.systemPromptAudit?.inspectAssembly?.(assembly, context)
+        } catch {
+          // observation only: never break prompt assembly
+        }
+        return typeof next === 'function' ? next() : assembly
+      })
+      if (typeof off !== 'function') return off
+      if (typeof child.effect === 'function') child.effect(() => off)
+      else disposers.push(off)
+      return off
+    }
+    if (typeof ctx.inject === 'function') ctx.inject(['systemPrompt'], attachPromptAudit)
+    else if (typeof ctx.get === 'function' && ctx.get('systemPrompt')) attachPromptAudit(ctx)
+  } catch (error) {
+    logger.warn(`[dsh-vigil] 系统提示审计挂载失败：${String(error)}`)
+  }
+
+  /**
    * Rebuild the runtime from the live config snapshot.
    * @param {string} reason
    * @returns {Promise<void>}

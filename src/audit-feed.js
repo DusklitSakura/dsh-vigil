@@ -268,6 +268,14 @@ export function buildAuditFeed(runtime, deps, options = {}) {
      * an audit.
      */
     aiAudit: aiSummary,
+    /** Runtime system-prompt audit (see `sentinel/prompt-audit.js`). */
+    systemPrompt: (() => {
+      try {
+        return typeof runtime?.systemPromptAudit?.status === 'function' ? runtime.systemPromptAudit.status() : null
+      } catch {
+        return null
+      }
+    })(),
     quarantine: quarantineView(runtime?.quarantine),
     installAudits: (() => {
       try {

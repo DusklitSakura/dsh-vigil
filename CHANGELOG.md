@@ -7,6 +7,7 @@
 - **本地目录安装门禁必现崩溃**：安装门禁把 Loader 原始配置当作已解析配置读 `paths.stateDir`，任何本地目录安装都抛 `Cannot read properties of undefined (reading 'stateDir')`，审计/审批/AI 全链路被跳过。现在门禁统一使用运行时解析后的配置（含 `paths`），并补了回归测试。
 - **静态审计绕过**：新增 `VG-CRED-08`，在凭证路径不是字面量（运行时枚举/拼接）时，按「文件枚举或敏感文件名匹配 + 文件读取 + 网络外发」的能力组合给出 review；与 `VG-CRED-03/04` 更具体的链互斥，避免重复。
 - **系统提示注入可见性**：新增 `VG-DSH-08`，安装审计会标记 `systemPrompt.section(` 调用（review），提示插件可向模型系统提示注入文本。
+- **运行时系统提示审计**：订阅 DSH 的 `system-prompt/assemble` 瀑布，检查每步组装出的 section 文本，命中覆盖指令/隐瞒/外泄模式时写 `prompt-injection` 审计事件；设置页新增「系统提示注入审计」卡片展示最近命中（按 section+模式去重，只观察不修改提示，可用 `sentinel.promptAudit.enabled` 关闭）。
 - **文档**：明确运行时守护只覆盖模型发起的工具调用，不覆盖插件自身代码的 `fs`/`fetch`；补充上述规则的边界说明。
 
 ## 0.4.2

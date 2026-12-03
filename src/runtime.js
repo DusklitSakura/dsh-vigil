@@ -26,6 +26,7 @@ import { reloadRulePack } from './rules/pack.js'
 import { createInterceptor } from './sentinel/hook.js'
 import { createSelfGuard } from './sentinel/guard.js'
 import { createSageEngine } from './sentinel/sage.js'
+import { createSystemPromptAudit } from './sentinel/prompt-audit.js'
 import { isWithin, resolvePath } from './util.js'
 
 /**
@@ -163,6 +164,9 @@ export async function buildRuntime(plain, deps) {
     }
   }
 
+  /** Observe plugin-contributed system-prompt sections (never rewrites them). */
+  const systemPromptAudit = createSystemPromptAudit({ config, audit, logger })
+
   const interceptor = createInterceptor({
     config,
     audit,
@@ -192,6 +196,7 @@ export async function buildRuntime(plain, deps) {
     quarantine,
     policy,
     aiAudit,
+    systemPromptAudit,
     integrity,
     sage,
     interceptor,

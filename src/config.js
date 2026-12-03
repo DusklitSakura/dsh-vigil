@@ -88,6 +88,10 @@ export const DEFAULT_CONFIG = Object.freeze({
     /** allow = do not plant/watch, ask/deny = confirm or block a token leak. */
     canary: 'allow',
     allowTools: [],
+    /** Runtime audit of system-prompt sections contributed by plugins. */
+    promptAudit: {
+      enabled: true,
+    },
   },
   deleteGuard: {
     enabled: true,

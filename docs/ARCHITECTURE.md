@@ -59,6 +59,7 @@ Client 的所有状态读取与操作都应通过 `connection.fetch` 注册的�
 | `src/sentinel/rules.js` | `VG-RT-*` 运行时规则 | 规则只根据参数与命令文本判断，不执行被检查的命令。 |
 | `src/sentinel/guard.js` | 插件自身与状态目录的自保护 | guard 具有单调拒绝语义；`selfProtection: 'ask'` 时需由 hook 配合处理审批。 |
 | `src/sentinel/sage.js`、`src/sentinel/sage-load.js` | Sage 适配、预热、串行评估、超时与失败降级 | Sage 是可选引擎；只评估受支持的执行 / 网络类工具。 |
+| `src/sentinel/prompt-audit.js` | 订阅 `system-prompt/assemble`，按 section 扫描覆盖指令/隐瞒/外泄模式并写 `prompt-injection` 审计事件 | 只观察、不修改提示；按 section+模式去重；失败绝不影响组装。 |
 | `src/delete/` | 删除意图解析、保护根分级、规模估算、隔离区 | 仅明确且可恢复的字面目标可进入隔离区；复杂目标不猜测、不移动。 |
 | `src/audit/` | 安装前静态审计：扫描、规则目录、风险叙事、安装目标解析与 AST 别名分析 | **不得 import 或执行被扫描代码。** 报告应定位文件、行号与证据。 |
 | `src/audit/{advisories,dep-advisories,semver-range}.js` | OSV 响应归一化 / 查询、lockfile 依赖解析、`engines.node` 语义化范围匹配 | 扫描保持离线；网络查询只发生在安装门禁；不可解析版本返回 unknown 而不是猜测。 |

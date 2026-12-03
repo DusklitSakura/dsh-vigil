@@ -128,6 +128,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       toolingSection: '管理工具',
       emergencySection: '紧急停用',
       integritySection: '完整性自检',
+      sysPromptSection: '系统提示注入审计',
+      summarySysPrompt: '系统提示注入',
+      labelPromptAuditEnabled: '记录系统提示注入',
+      hintPromptAuditEnabled: '监听每一步的系统提示组装；命中覆盖指令/隐瞒/外泄模式时写审计记录，并在本卡片显示最近命中（只记录，不修改提示）。',
+      sysPromptAlertCount: '{count} 条注入告警',
+      sysPromptAlertsEmpty: '暂未发现可疑的系统提示文本',
+      sysPromptAlertLine: '{when} · {section} · {pattern}',
+      sysPromptAlertHint: '命中来自插件写入系统提示的文本；守夜人只记录并展示，不会修改或阻断提示。',
       scanSection: '静态审计',
       labelAstEnabled: 'AST 别名分析',
       hintAstEnabled: '用 acorn 解析 JS，跟踪 require/import 与 cp.exec 别名并报出真实调用点；解析失败时回退正则。',
@@ -673,6 +681,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       toolingSection: 'Management tools',
       emergencySection: 'Emergency stop',
       integritySection: 'Integrity',
+      sysPromptSection: 'System-prompt injection audit',
+      summarySysPrompt: 'System-prompt injection',
+      labelPromptAuditEnabled: 'Record system-prompt injection',
+      hintPromptAuditEnabled: 'Inspects each assembled system prompt; instruction-override, concealment or exfiltration patterns are written to the audit log and listed here (observation only, the prompt is never changed).',
+      sysPromptAlertCount: '{count} injection alerts',
+      sysPromptAlertsEmpty: 'No suspicious system-prompt text seen yet',
+      sysPromptAlertLine: '{when} · {section} · {pattern}',
+      sysPromptAlertHint: 'Matches come from text a plugin added to the system prompt; Vigil records and shows them without changing or blocking the prompt.',
       scanSection: 'Static audit',
       labelAstEnabled: 'AST alias analysis',
       hintAstEnabled: 'Parses JS with acorn, follows require/import and cp.exec aliases to the real call site; falls back to regex on failure.',
@@ -1305,6 +1321,15 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           { path: 'integrity.baseline', type: 'switch', labelKey: 'labelBaseline' },
           { path: 'integrity.canary', type: 'switch', labelKey: 'labelCanary' },
           { path: 'integrity.intervalMs', type: 'number', labelKey: 'labelInterval', min: 60000, step: 60000, unitKey: 'unitMs' },
+        ],
+      },
+      {
+        titleKey: 'sysPromptSection',
+        tab: 'audit',
+        masterPath: 'sentinel.promptAudit.enabled',
+        summaryKey: 'summarySysPrompt',
+        fields: [
+          { path: 'sentinel.promptAudit.enabled', type: 'switch', labelKey: 'labelPromptAuditEnabled', hintKey: 'hintPromptAuditEnabled' },
         ],
       },
       {
@@ -6103,6 +6128,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
           const minutes = Math.max(1, Math.round((Number(getPath(draft, 'integrity.intervalMs')) || 0) / 60000))
           return `${onOffLabel(getPath(draft, 'integrity.enabled') === true, t)} · ${t('labelInterval')} ${minutes} ${t('unitMinutes')}`
         }
+        case 'sysPromptSection': {
+          const promptAudit = data.systemPrompt ?? {}
+          const count = Number(promptAudit.count) || 0
+          return `${onOffLabel(getPath(draft, 'sentinel.promptAudit.enabled') === true, t)}${
+            count > 0 ? ` · ${t('sysPromptAlertCount').replace('{count}', String(count))}` : ''}`
+        }
         case 'rulesSection':
           return `${t('statusRules').replace('{count}', String(data.rules?.sources ?? 0))} · ${onOffLabel(getPath(draft, 'rules.autoUpdate') === true, t)}`
         case 'scanSection': {
@@ -6266,6 +6297,23 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                       ? h('span', { className: 'dsh-vigil-meta' },
                         t('rulesCurrentVersion').replace('{version}', String(actions.rulesInfo.state.currentVersion ?? actions.rulesInfo.state.latestVersion ?? '—')))
                       : null),
+            ]
+          }
+          case 'sysPromptSection': {
+            const promptAudit = actions.feedState?.data?.systemPrompt ?? {}
+            const recent = Array.isArray(promptAudit.recent) ? promptAudit.recent.slice(-5).reverse() : []
+            return [
+              h('p', { key: 'sysprompt-hint', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('sysPromptAlertHint')),
+              recent.length === 0
+                ? h('p', { key: 'sysprompt-empty', className: 'dsh-vigil-meta' }, t('sysPromptAlertsEmpty'))
+                : h('ul', { key: 'sysprompt-list', className: 'dsh-vigil-audit-previews' }, recent.map((alert, index) => h('li', {
+                  key: `${index}-${alert.at ?? ''}`,
+                  className: 'dsh-vigil-audit-preview',
+                  title: typeof alert.excerpt === 'string' ? alert.excerpt : undefined,
+                }, t('sysPromptAlertLine')
+                  .replace('{when}', alert.at ? formatWhen(alert.at) : '—')
+                  .replace('{section}', alert.section || '—')
+                  .replace('{pattern}', alert.pattern || '—')))),
             ]
           }
           case 'sageSection':

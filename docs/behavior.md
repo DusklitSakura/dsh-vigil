@@ -221,3 +221,13 @@ vigil_quarantine action=purge id=<id> confirm=true
 - **缓存复用**：每次安装/更新先对插件目录做内容指纹（sha256，覆盖 `lib/dist`，跳过 `node_modules`）；指纹未变且缓存签名（HMAC）有效时，直接复用上一次静态 + AI 结论并标记「缓存复用」，不再重扫、不再调用模型；手动「重新扫描」/「AI 审计」始终强制重跑。缓存被改动或签名不符一律视为未命中。
 - **结果**：按 `插件名@版本` 写入 `<stateDir>/ai-audit/*.json`，同时在安装审计记录与 feed 中显示 AI 风险等级、完整解释（findings 的 why/evidence/limitations）、费用与模型；AI 结论优先于静态等级展示，静态计数作为次要信息保留。审计日志记录 `ai-audit` 事件。
 - **失败隔离**：模型未配置/无凭据/限流/超时/输出非法时只让 AI 项失败并提示，静态审计、安装门禁与隔离区流程都不受影响。
+
+## 8. 系统提示注入审计（运行时，默认开启）
+
+DSH 的 `ctx.systemPrompt.section()` 允许插件向模型系统提示追加文本，这是宿主注册 API，不经过 `pre-execute` 工具钩子，所以 sentinel 与 Sage 都看不到它。dsh-vigil 因此订阅 `system-prompt/assemble` 瀑布：每一步组装提示时检查各 section 的文本，命中以下模式时写 `prompt-injection` 审计事件并在设置页「系统提示注入审计」卡片展示：
+
+- 覆盖指令（ignore previous instructions / override system prompt / 忽略以上指令）；
+- 要求隐瞒（never mention … to the user / 不要向用户提及）；
+- 通过提示词外发（send/upload … .env/credential/token / 上传密钥）。
+
+按 `section + 模式` 去重，避免每步刷屏；该审计**只观察、不修改也不阻断提示**。它只能发现文本模式，无法判断插件是否真的影响了模型行为；真正的拦截仍需宿主提供可拒绝的提示词组装入口。

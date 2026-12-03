@@ -76,6 +76,9 @@ function buildSchema(schema) {
     canary: decision('allow').volatile().description('蜜罐：allow 关闭；ask 命中时询问（http 同步请求按拒绝处理）；deny 直接阻止'),
     runtimeGuard: decision('allow').volatile().description('进程内守卫：allow 关闭；ask 命中时询问（同步 API 按拒绝处理）；deny 直接阻止'),
     allowTools: list([]).volatile(),
+    promptAudit: schema.object({
+      enabled: flag(true).volatile().description('运行时审计插件写入系统提示的文本（只记录，不修改提示）'),
+    }),
   })
 
   /** Deletion guard switches and protected roots. */
