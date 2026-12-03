@@ -5527,6 +5527,20 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       const { data } = useFeed()
       const [alerts, setAlerts] = React.useState([])
       const [oobeDismissed, setOobeDismissed] = React.useState(false)
+      // Host-driven AI audits (install/update) run without a request body, so
+      // the Host only knows the active UI language if the client reports it.
+      const uiLocaleReportedRef = React.useRef('')
+      const activeUiLocale = currentUiLocale()
+      React.useEffect(() => {
+        if (!data || typeof data.uiLocale !== 'string') return
+        if (data.uiLocale === activeUiLocale || uiLocaleReportedRef.current === activeUiLocale) return
+        uiLocaleReportedRef.current = activeUiLocale
+        void savePartialConfig(pluginCtx, { uiLocale: activeUiLocale })
+          .then(() => refreshFeed())
+          .catch(() => {
+            // best-effort: the next page load tries again
+          })
+      }, [data, activeUiLocale])
       // First run after install/update: show the wizard even when no fresh
       // install audit exists. Reinstalling the same version produces no audit,
       // so tying the OOBE only to install alerts left it unreachable. Wait for

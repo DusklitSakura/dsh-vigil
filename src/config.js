@@ -46,6 +46,12 @@ export const DEFAULT_CONFIG = Object.freeze({
   mode: 'enforce',
   /** Narrative language for cards: `auto`, `en`, or `zh`. */
   locale: 'auto',
+  /**
+   * Active web-client language, reported by the client. Used only when
+   * `locale` is `auto`, so Host-driven install-time AI audits follow the UI
+   * instead of the (often empty on Windows) OS locale.
+   */
+  uiLocale: 'auto',
   killSwitch: {
     enabled: true,
     /** Empty means `<DSH_HOME>/vigil/DISABLED`. */
@@ -350,7 +356,7 @@ export function resolveConfig(raw) {
   // later field write throw in module strict mode. Replace it with the defaults
   // and report it, so one typo cannot fail the whole bundle activation.
   for (const section of Object.keys(DEFAULT_CONFIG)) {
-    if (section === 'mode' || section === 'locale' || section === 'allowSelfUninstall' || section === 'selfProtection') continue
+    if (section === 'mode' || section === 'locale' || section === 'uiLocale' || section === 'allowSelfUninstall' || section === 'selfProtection') continue
     if (!isPlainObject(config[section])) {
       warnings.push(`${section} 必须是对象；已回退到默认值`)
       config[section] = cloneDefault(DEFAULT_CONFIG[section])
@@ -423,6 +429,10 @@ export function resolveConfig(raw) {
   if (!['auto', 'en', 'zh'].includes(config.locale)) {
     warnings.push('locale 必须是 auto/en/zh；回退到 auto')
     config.locale = 'auto'
+  }
+  if (!['auto', 'en', 'zh'].includes(config.uiLocale)) {
+    warnings.push('uiLocale 必须是 auto/en/zh；回退到 auto')
+    config.uiLocale = 'auto'
   }
   if (!['low', 'medium', 'high'].includes(config.scan.ast.level)) {
     warnings.push('scan.ast.level 必须是 low/medium/high；回退到 medium')

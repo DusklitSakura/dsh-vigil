@@ -254,6 +254,8 @@ export function buildAuditFeed(runtime, deps, options = {}) {
       sources: Array.isArray(runtime?.rulePack?.sources) ? runtime.rulePack.sources.length : 0,
       warnings: Array.isArray(runtime?.rulePack?.warnings) ? runtime.rulePack.warnings : [],
     },
+    /** UI language reported by the web client (used for Host-driven prompts). */
+    uiLocale: typeof runtime?.config?.uiLocale === 'string' ? runtime.config.uiLocale : 'auto',
     sage: {
       state: typeof sage.state === 'string' ? sage.state : 'unknown',
       version: typeof sage.version === 'string' ? sage.version : null,

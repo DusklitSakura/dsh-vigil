@@ -198,6 +198,7 @@ function buildSchema(schema) {
   return schema.object({
     mode: text('enforce').volatile().description('enforce 执行拦截，monitor 只记录'),
     locale: text('auto').volatile().description('卡片语言：auto/en/zh'),
+    uiLocale: text('auto').volatile().description('客户端上报的界面语言；locale=auto 时用于安装期 AI 审计提示词'),
     allowSelfUninstall: flag(false).volatile().description('是否允许代理卸载/替换本插件'),
     killSwitch: schema.object({
       enabled: flag(true).volatile(),

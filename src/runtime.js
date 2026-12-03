@@ -109,6 +109,13 @@ export async function buildRuntime(plain, deps) {
 
   const policy = createDeletePolicy(config, { quarantine, logger, cwd: baseCwd })
 
+  /** Prompt language for Host-driven AI audits (UI language wins over OS locale). */
+  const locale = config.locale === 'zh' || config.locale === 'en'
+    ? config.locale
+    : config.uiLocale === 'zh' || config.uiLocale === 'en'
+      ? config.uiLocale
+      : (/^zh/i.test(process.env.LANG ?? '') ? 'zh' : 'en')
+
   /** Opt-in AI dynamic audit; inactive while aiAudit.enabled is false. */
   const aiAudit = createAiAudit({
     config,
@@ -116,7 +123,7 @@ export async function buildRuntime(plain, deps) {
     audit,
     logger,
     getLlm: deps.getLlm,
-    locale: config.locale === 'en' ? 'en' : config.locale === 'zh' ? 'zh' : (/^zh/i.test(process.env.LANG ?? '') ? 'zh' : 'en'),
+    locale,
     /** Online official price table (see `./pricing-sync.js`); absent = bundled table. */
     getPricingSnapshot: deps.getPricingSnapshot,
     getPricingSync: deps.getPricingSync,

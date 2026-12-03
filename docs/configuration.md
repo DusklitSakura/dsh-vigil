@@ -49,6 +49,7 @@ https://raw.githubusercontent.com/DusklitSakura/dsh-vigil/main/rules/manifest.js
 | `sentinel.runtimeGuard` | `allow` | 进程内守卫（三态）：`allow` 关闭；`ask` 命中时询问（同步 API 无法等待确认，按拒绝处理）；`deny` 直接阻止。包裹 `fs` 写 / 删族与 `child_process`，命中凭证 / 系统路径（`VG-RT-16`）与下载即执行（`VG-RT-17`）。盲区见 [limitations.md](limitations.md) 第 35 条。 |
 | `sentinel.canary` | `allow` | 蜜罐（三态）：`allow` 关闭；`ask` 命中时询问（http 同步请求按拒绝处理）；`deny` 直接阻止。在状态目录写入凭据形状诱饵，检查 fetch 与 http/https 出站请求是否携带令牌，命中即确认外泄（`VG-RT-19`）。盲区见 [limitations.md](limitations.md) 第 37 条。 |
 | `sentinel.promptAudit.enabled` | `true` | 运行时审计插件写入系统提示的文本：监听 `system-prompt/assemble`，命中覆盖指令/隐瞒/外泄模式时写审计记录并在设置页展示（只记录，不修改提示）。 |
+| `uiLocale` | `'auto'` | 客户端上报的界面语言（`zh`/`en`）；`locale=auto` 时，安装/更新触发的 AI 审计提示词按它生成，而不是按系统 `LANG`。 |
 | `credentialReads` | `ask` | 读取 `.ssh`、`.aws`、`.npmrc`、`.pem`、`.env` 等凭证材料时的决策。 |
 | `credentialExfil` | `deny` | 同一调用同时读取凭证并向外发送数据时的决策。 |
 | `suspiciousHosts` | 内置 13 个主机模式 | 文件分享、paste 与隧道站点等可疑目的地主机；命中默认拒绝。 |
