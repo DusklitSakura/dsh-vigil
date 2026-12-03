@@ -113,10 +113,11 @@ export function createApprovalQueue(options = {}) {
     const base = prepare(input)
     const timeoutMs = Math.max(5_000, Number(getTimeoutMs()) || DEFAULT_TIMEOUT_MS)
     return new Promise(resolve => {
+      /** @type {any} */
+      const entry = { ...base, timer: null, cleanup: null, paused: false, remainingMs: timeoutMs }
       /** @param {'allow'|'deny'} action @param {string} scope */
       const finish = (action, scope) => {
-        const entry = pending.get(base.id)
-        if (!entry) return
+        if (!pending.has(base.id)) return
         pending.delete(base.id)
         clearTimeout(entry.timer)
         try {
@@ -126,7 +127,8 @@ export function createApprovalQueue(options = {}) {
         }
         resolve({ action, scope, id: base.id, tool: entry.tool, ruleIds: entry.ruleIds })
       }
-      const timer = setTimeout(() => {
+      entry.finish = finish
+      const expire = () => {
         try {
           audit?.record({
             kind: 'decision',
@@ -141,8 +143,30 @@ export function createApprovalQueue(options = {}) {
           // audit failures never change the decision
         }
         finish('deny', 'timeout')
-      }, timeoutMs)
-      const entry = { ...base, timer, cleanup: null, finish }
+      }
+      const arm = ms => {
+        clearTimeout(entry.timer)
+        entry.timer = setTimeout(expire, Math.max(0, ms))
+      }
+      // Pause the fail-closed timeout while a paid AI analysis runs in the
+      // confirmation dialog; resume with the remaining time afterwards.
+      entry.pause = () => {
+        if (entry.paused) return { ok: true, paused: true, expiresAt: entry.expiresAt }
+        entry.paused = true
+        clearTimeout(entry.timer)
+        entry.timer = null
+        entry.remainingMs = Math.max(0, Date.parse(entry.expiresAt) - Date.now())
+        return { ok: true, paused: true, expiresAt: entry.expiresAt }
+      }
+      entry.resume = () => {
+        if (!entry.paused) return { ok: true, paused: false, expiresAt: entry.expiresAt }
+        entry.paused = false
+        const ms = Math.max(5_000, Number(entry.remainingMs) || timeoutMs)
+        entry.expiresAt = new Date(Date.now() + ms).toISOString()
+        arm(ms)
+        return { ok: true, paused: false, expiresAt: entry.expiresAt }
+      }
+      arm(timeoutMs)
       pending.set(base.id, entry)
       if (input.signal) {
         const onAbort = () => {
@@ -294,6 +318,7 @@ export function createApprovalQueue(options = {}) {
       session: entry.sessionId,
       purpose: entry.purpose ?? null,
       extra: entry.extra ?? null,
+      paused: entry.paused === true,
       createdAt: entry.createdAt,
       expiresAt: entry.expiresAt,
     }))
@@ -333,9 +358,37 @@ export function createApprovalQueue(options = {}) {
     sessionAlwaysAllow.clear()
   }
 
+  /**
+   * Pause / resume the fail-closed timer of one pending request.
+   * @param {string} id
+   * @returns {{ ok: boolean, paused?: boolean, expiresAt?: string, error?: string }}
+   */
+  function pause(id) {
+    const entry = pending.get(id)
+    if (!entry || typeof entry.pause !== 'function') return { ok: false, error: 'unknown-or-expired' }
+    return entry.pause()
+  }
+
+  /** @param {string} id */
+  function resume(id) {
+    const entry = pending.get(id)
+    if (!entry || typeof entry.resume !== 'function') return { ok: false, error: 'unknown-or-expired' }
+    return entry.resume()
+  }
+
+  /** @returns {{ count: number, paused: number }} */
+  function timerState() {
+    let paused = 0
+    for (const entry of pending.values()) if (entry.paused) paused += 1
+    return { count: pending.size, paused }
+  }
+
   return {
     request,
     resolve,
+    pause,
+    resume,
+    timerState,
     list,
     isSessionAllowed,
     isSessionAlwaysAllowed,
@@ -354,7 +407,7 @@ export function createApprovalQueue(options = {}) {
 
 /**
  * Build the `connection.fetch` route that accepts the page's answers.
- * @param {{ getQueue: () => { resolve: (id: string, action: string) => { ok: boolean, error?: string }, size: number } | null | undefined }} deps
+ * @param {{ getQueue: () => { resolve: (id: string, action: string) => { ok: boolean, error?: string }, pause?: (id: string) => any, resume?: (id: string) => any, size: number } | null | undefined }} deps
  */
 export function createApprovalRoute(deps) {
   const headers = {
@@ -426,6 +479,14 @@ export function createApprovalRoute(deps) {
           : { ok: false, error: 'unsupported' }
         return new Response(JSON.stringify({ ok: result.ok, ...result }), {
           status: result.ok ? 200 : 400,
+          headers,
+        })
+      }
+      if (action === 'pause' || action === 'resume') {
+        const handler = action === 'pause' ? queue.pause : queue.resume
+        const result = typeof handler === 'function' ? handler(id) : { ok: false, error: 'unsupported' }
+        return new Response(JSON.stringify({ ok: result.ok, ...result, pending: queue.size }), {
+          status: result.ok ? 200 : 409,
           headers,
         })
       }

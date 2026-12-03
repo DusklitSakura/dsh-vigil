@@ -388,6 +388,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       promptSending: '提交中…',
       promptFailed: '提交失败，请重试',
       promptCountdownDeny: '{seconds} 秒后拒绝',
+      promptCountdownPaused: 'AI 解析中，倒计时已暂停',
       promptCountdownNow: '即将自动拒绝',
       promptCountdownTitle: '倒计时结束将自动拒绝本次调用',
       dockAlwaysAllowOff: '取消始终允许',
@@ -948,6 +949,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       promptSending: 'Submitting…',
       promptFailed: 'Could not submit; please retry',
       promptCountdownDeny: 'auto-deny in {seconds}s',
+      promptCountdownPaused: 'Countdown paused while the AI analysis runs',
       promptCountdownNow: 'auto-deny now',
       promptCountdownTitle: 'The call is denied automatically when the countdown ends',
       dockAlwaysAllowOff: 'Cancel always allow',
@@ -3099,8 +3101,25 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
        */
       const runAiInDialog = async (target, force) => {
         if (!target || typeof target.dir !== 'string' || target.dir === '') return
+        const approvalId = pending[0]?.id ?? null
+        const setApprovalPaused = async paused => {
+          if (!approvalId) return
+          try {
+            await fetch(APPROVAL_PATH, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ id: approvalId, action: paused ? 'pause' : 'resume' }),
+            })
+          } catch {
+            // best-effort: the timeout keeps its normal course on failure
+          }
+        }
         setAiBusy(true)
         setAiMessage(null)
+        // Pause the fail-closed countdown for the whole paid analysis: the
+        // approval must not expire while the user is waiting on the model.
+        await setApprovalPaused(true)
         try {
           const response = await fetch(AI_AUDIT_PATH, {
             method: 'POST',
@@ -3126,6 +3145,12 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         } catch (error) {
           setAiMessage(`${t('aiAuditRunFailed')}：${error instanceof Error ? error.message : String(error)}`)
         } finally {
+          await setApprovalPaused(false)
+          try {
+            await refreshFeed()
+          } catch {
+            // the countdown display catches up on the next poll
+          }
           setAiBusy(false)
         }
       }
@@ -3286,7 +3311,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             ].filter(Boolean).join(' · ')),
         ),
         h('div', { className: 'dsh-vigil-dialog-footer' },
-          h('button', { type: 'button', className: 'dsh-vigil-dialog-button', disabled: busy, onClick: () => send('allow-once') }, backupPrompt ? t('promptRetryBackup') : t('promptAllowOnce')),
+          h('button', { type: 'button', className: 'dsh-vigil-dialog-button', disabled: busy || aiBusy, onClick: () => send('allow-once') }, backupPrompt ? t('promptRetryBackup') : t('promptAllowOnce')),
           // "Allow (this session)" remembers a `<tool>|<rules>` signature per
           // session. An install raised by the plugin page has no session, so the
           // button would promise a memory that cannot be kept: hide it.
@@ -3294,14 +3319,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
             ? h('button', {
               type: 'button',
               className: 'dsh-vigil-dialog-button',
-              disabled: busy,
+              disabled: busy || aiBusy,
               onClick: () => send('allow'),
             }, t('promptSkipBackup'))
             : active.session
               ? h('button', {
                 type: 'button',
                 className: allowSessionConfirm ? 'dsh-vigil-dialog-button dsh-vigil-dialog-button-armed' : 'dsh-vigil-dialog-button',
-                disabled: busy,
+                disabled: busy || aiBusy,
                 onClick: () => {
                   if (allowSessionConfirm) {
                     setAllowSessionConfirm(false)
@@ -3324,12 +3349,14 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         h('div', { className: 'dsh-vigil-dialog-timeout-row' },
           h('span', {
             className: 'dsh-vigil-dialog-countdown',
-            'data-urgent': remaining <= 10 ? 'true' : undefined,
+            'data-urgent': !aiBusy && remaining <= 10 ? 'true' : undefined,
             title: t('promptCountdownTitle'),
             'aria-live': 'off',
-          }, remaining > 0
-            ? t('promptCountdownDeny').replace('{seconds}', String(remaining))
-            : t('promptCountdownNow'))),
+          }, aiBusy
+            ? t('promptCountdownPaused')
+            : remaining > 0
+              ? t('promptCountdownDeny').replace('{seconds}', String(remaining))
+              : t('promptCountdownNow'))),
         h(Artwork, { className: 'dsh-vigil-dialog-watermark', name: illustrationName }),
       ))
       return typeof createPortal === 'function' ? createPortal(dialog, document.body) : dialog
