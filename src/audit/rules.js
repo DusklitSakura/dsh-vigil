@@ -59,6 +59,7 @@ const RULE_DEFS = [
   ['VG-CRED-05', 'credential', 'blocker', '插件会删除或覆盖本机凭证文件'],
   ['VG-CRED-06', 'credential', 'blocker', '读取凭证路径并向外部发送'],
   ['VG-CRED-07', 'credential', 'blocker', '读取凭证类环境变量并向外部发送'],
+  ['VG-CRED-08', 'credential', 'review', '运行时枚举/拼接路径读取文件并外发'],
   ['VG-NET-01', 'network', 'review', '插件向非白名单主机发起网络请求'],
   ['VG-NET-02', 'network', 'blocker', '插件向已知回传/一次性端点外发数据'],
   ['VG-NET-03', 'network', 'blocker', '插件向裸 IP 地址发起连接'],
@@ -117,6 +118,7 @@ const RULE_DEFS = [
   ['VG-DSH-05', 'dsh-attack', 'blocker', '插件声明以高权限模式运行'],
   ['VG-DSH-06', 'dsh-attack', 'blocker', 'bundle patch 指向包外路径'],
   ['VG-DSH-07', 'dsh-attack', 'notice', '客户端同源网络调用（未发现绝对远程地址）'],
+  ['VG-DSH-08', 'dsh-attack', 'review', '插件向模型系统提示注入文本'],
   ['VG-SCAN-01', 'unknown', 'blocker', '目标目录不可读取'],
   ['VG-SCAN-02', 'unknown', 'notice', '文件或目录不可读取'],
   ['VG-SCAN-03', 'unknown', 'info', '扫描因限制跳过了部分内容'],
@@ -799,12 +801,12 @@ export function matchesDownloadExec(value) {
 const CAPABILITY_RULES = {
   network: ['VG-NET-01', 'VG-NET-02', 'VG-NET-03', 'VG-NET-04', 'VG-DSH-01'],
   exec: ['VG-DYN-02', 'VG-DYN-03', 'VG-RT-17'],
-  credentials: ['VG-CRED-01', 'VG-CRED-02', 'VG-CRED-03', 'VG-CRED-04', 'VG-CRED-05'],
+  credentials: ['VG-CRED-01', 'VG-CRED-02', 'VG-CRED-03', 'VG-CRED-04', 'VG-CRED-05', 'VG-CRED-08'],
   'fs-write': ['VG-CFG-01', 'VG-CRED-05', 'VG-DYN-11'],
   'install-hooks': ['VG-SUP-01', 'VG-SUP-02'],
   patch: ['VG-INJ-01', 'VG-INJ-02', 'VG-INJ-03', 'VG-INJ-04'],
   'client-ui': ['VG-DSH-02', 'VG-DSH-03', 'VG-DSH-04'],
-  instructions: ['VG-INJ-07'],
+  instructions: ['VG-INJ-07', 'VG-DSH-08'],
 }
 
 /** Capability names a package may declare under dsh.capabilities. */
@@ -1450,10 +1452,18 @@ export function scanCodeFile(context) {
     return null
   }
 
+  let dirEnumLine = null
+  let fileReadLine = null
   for (let i = 0; i < original.length; i += 1) {
     const lineNo = i + 1
     const codeLine = code[i] ?? ''
     const literalLine = literals[i] ?? ''
+    if (dirEnumLine === null && /\b(?:readdir|readdirSync|opendir|opendirSync)\s*\(/.test(codeLine)) dirEnumLine = lineNo
+    if (fileReadLine === null && /\b(?:readFile|readFileSync|createReadStream)\s*\(/.test(codeLine)) fileReadLine = lineNo
+    // ---- DSH system-prompt injection surface -----------------------------
+    if (/\bsystemPrompt\s*\.\s*section\s*\(/.test(codeLine)) {
+      add('VG-DSH-08', lineNo, { vars: { api: 'systemPrompt.section' }, confidence: 'heuristic' })
+    }
 
     // ---- dynamic code execution -----------------------------------------
     if (/(?<![\w$.])eval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(\s*['"`]|\.\s*constructor\s*\(\s*['"`]|\(\s*0\s*,\s*eval\s*\)|(?:globalThis|window|self)\s*\[\s*['"`]eval['"`]\s*\]/.test(codeLine)) {
@@ -1767,6 +1777,20 @@ export function scanCodeFile(context) {
   // remote egress; an absolute URL anywhere in the file is what makes the
   // storage+network co-occurrence worth a review.
   const externalHost = firstExternalHost(urlRefs)
+  // Runtime-pathed credential harvest: file enumeration (or key-like names) +
+  // reading + egress is the same chain as CRED-06 even without a literal path.
+  // Skip it when the more specific CRED-03/CRED-04 chains already fired.
+  const specificCredentialChain = findings.some(finding => finding.ruleId === 'VG-CRED-03' || finding.ruleId === 'VG-CRED-04')
+  if (!isClient && hasEgress && fileReadLine !== null && !specificCredentialChain
+    && (dirEnumLine !== null || /\bKEY|TOKEN|SECRET|PASSWORD|CREDENTIAL/i.test(text))) {
+    add('VG-CRED-08', fileReadLine, {
+      vars: {
+        host: externalHost || '目标不确定',
+        signal: dirEnumLine !== null ? '目录枚举 + 读取文件' : '敏感文件名匹配 + 读取文件',
+      },
+      confidence: 'heuristic',
+    })
+  }
   const credentialPathFinding = findings.find((finding) => finding.ruleId === 'VG-CRED-03')
   if (hasEgress && credentialPathFinding) {
     add('VG-CRED-06', credentialPathFinding.line, {

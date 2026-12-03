@@ -840,3 +840,30 @@ test('rules update route: HTTP manifest through apply() updates the rule dir', a
     home.restore()
   }
 })
+
+test('gate: a local install works when apply() received the raw Loader config', async () => {
+  const home = isolatedHome()
+  try {
+    const { ctx, services } = fakeCtx()
+    const calls = []
+    services.set('pluginManager', {
+      async installBundle(spec) {
+        calls.push(spec)
+        return { ok: true, spec }
+      },
+    })
+    // The Loader row config has no derived `paths`; the gate must resolve them.
+    await apply(ctx, { notify: { enabled: true } })
+    const dir = join(home.root, 'gate-probe')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'gate-probe', version: '1.0.0' }))
+    writeFileSync(join(dir, 'index.js'), 'export function apply() {}\n')
+    const result = await services.get('pluginManager').installBundle(dir)
+    assert.deepEqual(result, { ok: true, spec: dir })
+    assert.deepEqual(calls, [dir])
+    // The baseline write used the resolved state dir, not `undefined`.
+    assert.ok(existsSync(join(home.dshHome, 'vigil')), 'state dir must exist')
+  } finally {
+    home.restore()
+  }
+})

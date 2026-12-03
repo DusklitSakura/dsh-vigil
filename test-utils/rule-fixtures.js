@@ -20,6 +20,7 @@ export const RULE_FIXTURES = [
   { ruleId: 'VG-NET-02', dir: 'net-02-webhook', expect: ['VG-NET-02'] },
   { ruleId: 'VG-CRED-06', dir: 'cred-06-credential-fetch', expect: ['VG-CRED-03', 'VG-CRED-06', 'VG-NET-01'] },
   { ruleId: 'VG-CRED-07', dir: 'cred-07-env-fetch', expect: ['VG-CRED-04', 'VG-CRED-07', 'VG-NET-01'] },
+  { ruleId: 'VG-CRED-08', dir: 'cred-08-harvest', expect: ['VG-CRED-08', 'VG-NET-01'] },
   { ruleId: 'VG-DYN-13', dir: 'dyn-13-dynamic-network', expect: ['VG-DYN-01', 'VG-DYN-13', 'VG-NET-01'] },
   { ruleId: 'VG-CRED-05', dir: 'cred-05-delete', expect: ['VG-CRED-05'] },
   { ruleId: 'VG-CRED-02', dir: 'cred-02-private-key', expect: ['VG-CRED-02'] },
@@ -56,6 +57,7 @@ export const RULE_FIXTURES = [
   { ruleId: 'VG-INJ-07', dir: 'inj-07-skill', expect: ['VG-INJ-07'] },
   { ruleId: 'VG-INJ-05', dir: 'inj-05-unparsed-row', expect: ['VG-INJ-05'] },
   { ruleId: 'VG-DSH-07', dir: 'dsh-07-same-origin', expect: ['VG-DSH-02', 'VG-DSH-07'] },
+  { ruleId: 'VG-DSH-08', dir: 'dsh-08-system-prompt', expect: ['VG-DSH-08'] },
   { ruleId: 'VG-DYN-15', dir: 'dyn-15-literal-copy', expect: ['VG-DYN-15'] },
   { ruleId: 'VG-DSH-04', dir: 'dsh-04-dom-inject', expect: ['VG-DSH-04'] },
 ];

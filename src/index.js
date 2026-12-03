@@ -243,6 +243,21 @@ export async function apply(ctx, config) {
 
   const snapshot = () => snapshotConfig(config)
   /**
+   * Live resolved config, including the derived `paths`.
+   *
+   * `apply(ctx, config)` receives the raw Loader row config; `paths` only
+   * exists on the resolved runtime config. The install gate used the raw
+   * snapshot and crashed on `.stateDir` for every local install.
+   */
+  const resolvedConfig = () => {
+    if (runtime?.config) return runtime.config
+    try {
+      return resolveConfig(snapshot()).config
+    } catch {
+      return snapshot()
+    }
+  }
+  /**
    * Online DeepSeek price table (docs Markdown → parsed table → disk cache).
    * Created once: `enabled`/`intervalHours` are getters over the live config so
    * a Settings save takes effect without a reload and without dropping the good
@@ -493,7 +508,7 @@ export async function apply(ctx, config) {
       const detach = attachPluginManagerGate(child, {
         approval: approvalQueue,
         logger,
-        getConfig: () => snapshotConfig(config),
+        getConfig: () => resolvedConfig(),
         getBaseDir: () => {
           try {
             return typeof child.get === 'function' ? child.get('profileContext')?.dir : undefined
@@ -509,21 +524,27 @@ export async function apply(ctx, config) {
           }
         },
         baseline: {
-          lookup: name => lookupBaseline(snapshotConfig(config).paths.stateDir, name),
-          record: entry => recordBaseline(snapshotConfig(config).paths.stateDir, entry),
+          lookup: name => lookupBaseline(resolvedConfig()?.paths?.stateDir, name),
+          record: entry => {
+            const dir = resolvedConfig()?.paths?.stateDir
+            if (dir) recordBaseline(dir, entry)
+          },
         },
         advisories: async ({ name, version }) => {
-          const cfg = snapshotConfig(config)
+          const cfg = resolvedConfig()
           if (cfg.scan?.osv?.enabled !== true) return { ok: true, advisories: [] }
           return queryOsv({ name, version, url: cfg.scan.osv.url, timeoutMs: cfg.scan.osv.timeoutMs })
         },
         depAdvisories: async ({ dir }) => {
-          const cfg = snapshotConfig(config)
+          const cfg = resolvedConfig()
           if (cfg.scan?.osv?.enabled !== true) return { ok: true, checked: 0, advisories: [] }
           return queryDependencyAdvisories({ dir, url: cfg.scan.osv.url, timeoutMs: cfg.scan.osv.timeoutMs })
         },
-        trustPins: () => loadTrustPins(snapshotConfig(config).paths.stateDir),
-        trustPin: entry => recordTrustPin(snapshotConfig(config).paths.stateDir, entry),
+        trustPins: () => loadTrustPins(resolvedConfig()?.paths?.stateDir),
+        trustPin: entry => {
+          const dir = resolvedConfig()?.paths?.stateDir
+          if (dir) recordTrustPin(dir, entry)
+        },
       })
       if (typeof detach !== 'function') return
       if (typeof child.effect === 'function') child.effect(() => detach)
