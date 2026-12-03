@@ -370,7 +370,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       promptAiResult: 'AI：{risk} · {count} 条发现{cost}',
       promptAiOffpeak: '当前不在低价时段：按设置本次仅做静态审计',
       promptAiDisabled: 'AI 审计未启用：本次仅做静态审计',
-      promptAiForce: '强制 AI 解析',
+      promptAiForce: 'AI 解析本次',
       promptAdviceBackup: '先排查失败原因（空间不足、文件被占用、权限）。能承受丢失就选「不备份继续删除」，否则选「取消删除」。',
       promptAdviceRisky: '建议拒绝。确认命令与目标确实是你本意后，再选择「允许一次」。',
       promptAdviceGeneric: '建议先确认来源与影响；不确定时选「拒绝」，确认后可选「允许一次」。',
@@ -930,7 +930,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       promptAiResult: 'AI: {risk} · {count} findings{cost}',
       promptAiOffpeak: 'Outside the low-price window: static audit only for this request',
       promptAiDisabled: 'AI audit is disabled: static audit only',
-      promptAiForce: 'Run AI analysis anyway',
+      promptAiForce: 'Run AI analysis',
       promptAdviceBackup: 'Check why the copy failed first (space, locks, permissions). Delete without backup only if you can lose the data; otherwise cancel.',
       promptAdviceRisky: 'Recommend denying. Choose "Allow once" only after confirming the command and target are yours.',
       promptAdviceGeneric: 'Confirm the source and impact first; deny if unsure, allow once only after checking.',
@@ -3265,7 +3265,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                       : aiMessage
                         ? h('div', { className: 'dsh-vigil-dialog-text' }, aiMessage)
                         : null,
-              (aiSkipped && aiSkipped !== 'disabled') || aiMessage
+              !aiResult && !aiBusy && (aiSkipped || aiMessage)
                 ? h('button', {
                   type: 'button',
                   className: 'dsh-vigil-dialog-button',
@@ -5721,6 +5721,73 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         })()
       }
 
+      // Manual AI analysis for any install audit shown here, including installs
+      // that arrived through a registry/git spec (the Host audit record has the
+      // installed directory; this bypasses the timing switch on purpose).
+      const runAiForAlert = (audit, finding) => {
+        if (busy || !audit) return
+        const dir = typeof audit?.dir === 'string' ? audit.dir : ''
+        if (dir === '') {
+          setMessage(t('aiAuditNoDir'))
+          return
+        }
+        setBusy(true)
+        setMessage(t('aiAuditRunning'))
+        void (async () => {
+          try {
+            const response = await fetch(AI_AUDIT_PATH, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                action: 'run',
+                dir,
+                staticSummary: finding
+                  ? focusedFindingSummary(finding, t)
+                  : (typeof audit.text === 'string' ? audit.text : null),
+                staticCoverage: audit.coverage ?? null,
+                locale: currentUiLocale(),
+              }),
+            })
+            const payload = await response.json().catch(() => null)
+            if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? `HTTP ${response.status}`)
+            const result = payload.result ?? {}
+            const answer = result.result ?? {}
+            const ai = {
+              risk: typeof answer.risk === 'string' ? answer.risk : 'low',
+              summary: typeof answer.summary === 'string' ? answer.summary : '',
+              findings: Array.isArray(answer.findings) ? answer.findings.length : 0,
+              cost: result.cost ?? null,
+              at: typeof result.at === 'string' ? result.at : new Date().toISOString(),
+              tokens: result.tokens ?? null,
+              model: result.model ?? null,
+              fingerprint: result.fingerprint ?? null,
+              detail: {
+                risk: typeof answer.risk === 'string' ? answer.risk : 'low',
+                summary: typeof answer.summary === 'string' ? answer.summary : '',
+                findings: Array.isArray(answer.findings) ? answer.findings : [],
+                limitations: typeof answer.limitations === 'string' ? answer.limitations : '',
+              },
+            }
+            setAlerts(previous => previous.map(item => (
+              item.name === audit.name && String(item.version ?? '') === String(audit.version ?? '')
+                ? { ...item, ai }
+                : item
+            )))
+            const cost = ai.cost != null ? ` · ¥${Number(ai.cost).toFixed(4)}` : ''
+            setMessage(t('aiAuditRunDone')
+              .replace('{risk}', aiAuditRiskLabel(ai.risk, t))
+              .replace('{count}', String(ai.findings))
+              .replace('{cost}', cost))
+            await refreshFeed()
+          } catch (error) {
+            setMessage(`${t('aiAuditRunFailed')}：${error instanceof Error ? error.message : String(error)}`)
+          } finally {
+            setBusy(false)
+          }
+        })()
+      }
+
       if (alerts.length === 0 && !needsOobe) return null
       const close = () => {
         setAlerts([])
@@ -5799,6 +5866,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
                 audit,
                 t,
                 onRescan: rescan,
+                onAiAudit: finding => runAiForAlert(audit, finding),
                 busy,
               }))))
             : null,
