@@ -19,6 +19,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { resolveLocalInstallTarget, summarizeInstallScan } from './audit/install-scan.js'
 import { scanPluginDirectory } from './audit/scan.js'
 import { capabilityNames, readPackageIdentity } from './install-baseline.js'
+import { archiveRejectedInstall } from './install-archive.js'
 
 /** Own-property marker so a rebuild never wraps the same method twice. */
 const GATE_MARK = Symbol.for('dsh-vigil.install-gate')
@@ -425,6 +426,18 @@ export function createInstallGate(options = {}) {
       : answer?.scope === 'unavailable'
         ? '对话内确认通道不可用，已按拒绝处理'
         : '用户拒绝了本次安装'
+    // A denied install never reaches the watcher: archive the static summary.
+    archiveRejectedInstall({
+      stateDir: options.getConfig?.()?.paths?.stateDir,
+      name: String(target.spec).replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? target.spec,
+      version: null,
+      target: target.spec,
+      dir: target.dir,
+      reason: `${detail}：${reason}`,
+      summary: audit
+        ? { text: audit.staticSummary ?? '', coverage: audit.staticCoverage ?? null }
+        : null,
+    })
     try {
       options.record?.({
         kind: 'decision',

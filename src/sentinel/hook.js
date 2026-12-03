@@ -32,6 +32,7 @@ import { summarizeArguments, redactSecrets } from '../audit-log.js'
 import { scanPluginDirectory } from '../audit/scan.js'
 import { resolveLocalInstallTarget, summarizeInstallScan } from '../audit/install-scan.js'
 import { markToolGated, evidenceCode } from '../install-gate.js'
+import { archiveRejectedInstall } from '../install-archive.js'
 import { getHomeDir, pathKey, resolvePath, truncate } from '../util.js'
 import { inspectSelfProtection } from './guard.js'
 import {
@@ -275,8 +276,20 @@ export function createInterceptor(options) {
                 installAuditTarget = {
                   dir: target.dir,
                   target: target.spec,
+                  name: String(target.spec).replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? target.spec,
                   staticSummary: scanSummary.text,
                   staticCoverage: scanSummary.coverage ?? null,
+                  static: {
+                    blockers: scanSummary.blockers,
+                    review: scanSummary.review,
+                    notice: scanSummary.notice,
+                    ruleIds: scanSummary.ruleIds,
+                    top: scanSummary.top,
+                    total: scanSummary.total,
+                    truncated: scanSummary.truncated,
+                    text: scanSummary.text,
+                    coverage: scanSummary.coverage ?? null,
+                  },
                 }
                 ruleIds.push('VG-AUDIT-01')
                 reasons.push(scanSummary.text)
@@ -418,6 +431,19 @@ export function createInterceptor(options) {
                   : outcome.scope === 'aborted'
                     ? `调用已取消，待确认请求随之撤销：${detail}`
                     : `你在对话内拒绝了这次调用：${detail}`
+              // The install never reaches the watcher, so archive the static
+              // conclusion for later review (best-effort, never throws).
+              if (installAuditTarget) {
+                archiveRejectedInstall({
+                  stateDir: config?.paths?.stateDir,
+                  name: installAuditTarget.name,
+                  version: null,
+                  target: installAuditTarget.target,
+                  dir: installAuditTarget.dir,
+                  reason: reasonText,
+                  summary: installAuditTarget.static ?? null,
+                })
+              }
             }
           }
         }

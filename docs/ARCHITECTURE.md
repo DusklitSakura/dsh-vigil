@@ -67,6 +67,7 @@ Client 的所有状态读取与操作都应通过 `connection.fetch` 注册的�
 | `src/sentinel/runtime-ledger.js` | 破坏签名台账（批量删除 / 改名加密 / 写放大 / 读后覆盖） | 只观测不改判定；窗口与阈值以常量导出便于测试。 |
 | `src/sentinel/canary.js` | 蜜罐诱饵令牌与出站检查 | 令牌只存在内存 + 状态目录诱饵文件；命中即确认外泄，不用于推断。 |
 | `src/install-gate.js`、`src/install-baseline.js`、`src/trust.js`、`src/trust-store.js` | 本地安装门禁：静态审计、OSV、内容哈希信任、升级能力 diff 与基线 | 查询失败按“未知”；接受哈希漂移不得覆写 pin；安装成功后才写基线 / pin。 |
+| `src/install-archive.js` | 被拒安装的结构化静态结论存档（`<stateDir>/install-rejections/`） | 只在用户拒绝/超时后写；失败不影响决策。 |
 | `src/rules/update.js` | HTTPS 规则清单下载、YAML 校验、原子写入与失败回滚 | 更新失败必须保留上一份可用规则；只处理规则数据。 |
 | `src/install-watch.js` | profile 依赖差分与安装后 / 更新后扫描 | 首次运行只建立基线；扫描失败的依赖保留重试机会。 |
 | `src/approval.js` | `ask` 请求等待队列与审批路由 | 无人应答、超时、调用取消或队列满时不得静默放行。 |
