@@ -136,7 +136,13 @@ test('ai audit: prompts carry the audit-scope coverage contract in Chinese and E
   assert.match(zh.user, /lib\/huge\.js/)
   assert.match(zh.user, /未纳入/)
   assert.match(zh.user, /limitations/)
+  // Plugin source is untrusted input: the prompt must say so and fence it.
+  assert.match(zh.system, /不可信数据/)
+  assert.match(zh.user, /<plugin-source path="lib\/index\.js（已截断）">/)
+  assert.match(zh.user, /<\/plugin-source>/)
   const en = buildPrompts({ name: 'demo', version: '1.0.0' }, sources, 'install scan: 0 blockers', 'en', coverage)
+  assert.match(en.system, /UNTRUSTED DATA/)
+  assert.match(en.user, /<plugin-source path="lib\/index\.js \(truncated\)">/)
   assert.match(en.user, /Audit scope/)
   assert.match(en.user, /static scan/i)
   assert.match(en.user, /lib\/huge\.js/)
