@@ -527,7 +527,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditTarget: '目标：{name}',
       aiAuditPickTarget: '选择要检查的插件',
       aiAuditNoTarget: '暂无可审计的插件',
-      aiAuditModelHint: '模型与时机也可在安装弹窗里选择；低价时段默认 00:30–08:30。',
+      aiAuditModelHint: 'AI 引擎（提供方 / 模型 / 推理强度）在此修改；安装弹窗里也可临时选择。低价时段默认 00:30–08:30。',
+      aiAuditRouteLabel: 'AI 引擎',
+      aiAuditRouteSave: '保存 AI 引擎',
+      aiAuditRouteSaved: 'AI 引擎已保存',
+      aiAuditSaving: '保存中…',
       oobeModePreset: '快捷预设',
       oobeModeCustom: '自定义',
       oobePresetLenientDesc: '只拦截明显危险操作，尽量少打扰。',
@@ -1088,7 +1092,11 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       aiAuditTarget: 'Target: {name}',
       aiAuditPickTarget: 'Choose a plugin to audit',
       aiAuditNoTarget: 'No plugin available to audit',
-      aiAuditModelHint: 'Model and timing can also be chosen in the install dialog; the low-price window defaults to 00:30–08:30.',
+      aiAuditModelHint: 'Change the AI engine (provider / model / reasoning effort) here; the install dialog can still pick one temporarily. The low-price window defaults to 00:30–08:30.',
+      aiAuditRouteLabel: 'AI engine',
+      aiAuditRouteSave: 'Save AI engine',
+      aiAuditRouteSaved: 'AI engine saved',
+      aiAuditSaving: 'Saving…',
       oobeModePreset: 'Quick presets',
       oobeModeCustom: 'Custom',
       oobePresetLenientDesc: 'Block only clearly dangerous actions and keep interruptions minimal.',
@@ -4598,6 +4606,111 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
       ].filter(Boolean)
     }
 
+    /**
+     * Settings card: change the AI audit engine (provider / model / reasoning
+     * effort) after the OOBE choice. The catalog is dynamic, so this is a real
+     * component instead of a declarative group field.
+     */
+    function AiAuditRouteEditor(props) {
+      const { t, feedState, onSaved } = props
+      const catalog = useAiAuditCatalog()
+      const configured = feedState?.data?.aiAudit?.route ?? {}
+      const [route, setRoute] = React.useState({ provider: '', model: '', effort: '' })
+      const [busy, setBusy] = React.useState(false)
+      const [message, setMessage] = React.useState(null)
+      const dirtyRef = React.useRef(false)
+      const providers = Array.isArray(catalog?.providers) ? catalog.providers : []
+
+      React.useEffect(() => {
+        if (dirtyRef.current) return
+        const next = {
+          provider: String(configured.provider ?? ''),
+          model: String(configured.model ?? ''),
+          effort: String(configured.effort ?? ''),
+        }
+        setRoute(previous => (
+          previous.provider === next.provider
+          && previous.model === next.model
+          && previous.effort === next.effort
+            ? previous
+            : next
+        ))
+      }, [configured.provider, configured.model, configured.effort])
+
+      const currentProvider = providers.find(provider => provider.id === route.provider) ?? providers[0] ?? null
+      const models = Array.isArray(currentProvider?.models) ? currentProvider.models : []
+      const currentModel = models.find(model => model.id === route.model) ?? models[0] ?? null
+      const efforts = Array.isArray(currentModel?.efforts) ? currentModel.efforts : []
+      const effortOptions = route.effort !== '' && !efforts.some(effort => effort.id === route.effort)
+        ? [{ id: route.effort, name: route.effort }, ...efforts]
+        : efforts
+
+      const save = () => {
+        if (busy) return
+        setBusy(true)
+        setMessage(null)
+        void (async () => {
+          try {
+            await savePartialConfig(pluginCtx, {
+              'aiAudit.provider': currentProvider?.id ?? '',
+              'aiAudit.model': currentModel?.id ?? '',
+              'aiAudit.effort': route.effort ?? '',
+            })
+            dirtyRef.current = false
+            await refreshFeed()
+            onSaved?.()
+            setMessage(t('aiAuditRouteSaved'))
+          } catch (error) {
+            setMessage(`${t('aiAuditSaveFailed')}：${error instanceof Error ? error.message : String(error)}`)
+          } finally {
+            setBusy(false)
+          }
+        })()
+      }
+
+      return h('div', { key: 'ai-audit-route', className: 'dsh-vigil-ai-oobe-model' },
+        h('span', { className: 'dsh-vigil-toolbar-label' }, t('aiAuditRouteLabel')),
+        providers.length === 0
+          ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoModels'))
+          : h(React.Fragment, null,
+            h('select', {
+              className: 'dsh-vigil-select',
+              value: currentProvider?.id ?? '',
+              'aria-label': t('aiAuditProvider'),
+              onChange: event => {
+                dirtyRef.current = true
+                setRoute({ provider: event.target.value, model: '', effort: '' })
+              },
+            }, ...providers.map(provider => h('option', { key: provider.id, value: provider.id }, provider.name))),
+            h('select', {
+              className: 'dsh-vigil-select',
+              value: currentModel?.id ?? '',
+              'aria-label': t('aiAuditModel'),
+              onChange: event => {
+                dirtyRef.current = true
+                setRoute(previous => ({ ...previous, model: event.target.value, effort: '' }))
+              },
+            }, ...models.map(model => h('option', { key: model.id, value: model.id }, model.name))),
+            effortOptions.length > 0
+              ? h('select', {
+                className: 'dsh-vigil-select',
+                value: route.effort,
+                'aria-label': t('aiAuditEffort'),
+                onChange: event => {
+                  dirtyRef.current = true
+                  setRoute(previous => ({ ...previous, effort: event.target.value }))
+                },
+              }, h('option', { value: '' }, t('aiAuditEffortDefault')), ...effortOptions.map(effort => h('option', { key: effort.id, value: effort.id }, effort.name)))
+              : null),
+        h('button', {
+          type: 'button',
+          className: 'dsh-vigil-button',
+          disabled: busy || providers.length === 0,
+          onClick: save,
+        }, busy ? t('aiAuditSaving') : t('aiAuditRouteSave')),
+        message ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, message) : null)
+    }
+
     /** Install-time OOBE: timing choice + model route + cost estimate. */
     function AiAuditOobe(props) {
       const { t, audit, configured, onMessage, onChanged } = props
@@ -6461,6 +6574,7 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
               officialMode
                 ? h('p', { key: 'ai-audit-official-note', className: 'dsh-vigil-row-description dsh-vigil-card-note' }, t('aiAuditOfficialOffpeakNote'))
                 : null,
+              h(AiAuditRouteEditor, { key: 'ai-audit-route', t, feedState: actions.feedState }),
               h(AiAuditCardActions, { key: 'ai-audit-card', t, feedState: actions.feedState }),
             ].filter(Boolean)
           }
