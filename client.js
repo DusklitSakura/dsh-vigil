@@ -4668,47 +4668,57 @@ const JSDELIVR_RULES_MANIFEST = 'https://cdn.jsdelivr.net/gh/DusklitSakura/dsh-v
         })()
       }
 
-      return h('div', { key: 'ai-audit-route', className: 'dsh-vigil-ai-oobe-model' },
-        h('span', { className: 'dsh-vigil-toolbar-label' }, t('aiAuditRouteLabel')),
-        providers.length === 0
-          ? h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoModels'))
-          : h(React.Fragment, null,
-            h('select', {
-              className: 'dsh-vigil-select',
-              value: currentProvider?.id ?? '',
-              'aria-label': t('aiAuditProvider'),
-              onChange: event => {
-                dirtyRef.current = true
-                setRoute({ provider: event.target.value, model: '', effort: '' })
-              },
-            }, ...providers.map(provider => h('option', { key: provider.id, value: provider.id }, provider.name))),
-            h('select', {
-              className: 'dsh-vigil-select',
-              value: currentModel?.id ?? '',
-              'aria-label': t('aiAuditModel'),
-              onChange: event => {
-                dirtyRef.current = true
-                setRoute(previous => ({ ...previous, model: event.target.value, effort: '' }))
-              },
-            }, ...models.map(model => h('option', { key: model.id, value: model.id }, model.name))),
-            effortOptions.length > 0
-              ? h('select', {
-                className: 'dsh-vigil-select',
-                value: route.effort,
-                'aria-label': t('aiAuditEffort'),
-                onChange: event => {
-                  dirtyRef.current = true
-                  setRoute(previous => ({ ...previous, effort: event.target.value }))
-                },
-              }, h('option', { value: '' }, t('aiAuditEffortDefault')), ...effortOptions.map(effort => h('option', { key: effort.id, value: effort.id }, effort.name)))
-              : null),
-        h('button', {
-          type: 'button',
-          className: 'dsh-vigil-button',
-          disabled: busy || providers.length === 0,
-          onClick: save,
-        }, busy ? t('aiAuditSaving') : t('aiAuditRouteSave')),
-        message ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, message) : null)
+      const row = (key, title, control) => h('div', { className: 'dsh-vigil-row', key },
+        h('div', { className: 'dsh-vigil-row-text' },
+          h('span', { className: 'dsh-vigil-row-title' }, title)),
+        h('div', { className: 'dsh-vigil-row-control' }, control))
+
+      if (providers.length === 0) {
+        return h('div', { key: 'ai-audit-route' },
+          row('route-empty', t('aiAuditRouteLabel'), h('span', { className: 'dsh-vigil-meta' }, t('aiAuditNoModels'))))
+      }
+
+      return h('div', { key: 'ai-audit-route' },
+        row('route-provider', t('aiAuditProvider'), h(SelectControl, {
+          value: currentProvider?.id ?? '',
+          options: providers.map(provider => ({ value: provider.id, label: provider.name })),
+          t,
+          label: t('aiAuditProvider'),
+          onChange: next => {
+            dirtyRef.current = true
+            setRoute({ provider: next, model: '', effort: '' })
+          },
+        })),
+        row('route-model', t('aiAuditModel'), h(SelectControl, {
+          value: currentModel?.id ?? '',
+          options: models.map(model => ({ value: model.id, label: model.name })),
+          t,
+          label: t('aiAuditModel'),
+          onChange: next => {
+            dirtyRef.current = true
+            setRoute(previous => ({ ...previous, model: next, effort: '' }))
+          },
+        })),
+        effortOptions.length > 0
+          ? row('route-effort', t('aiAuditEffort'), h(SelectControl, {
+            value: route.effort,
+            options: [{ value: '', label: t('aiAuditEffortDefault') }, ...effortOptions.map(effort => ({ value: effort.id, label: effort.name }))],
+            t,
+            label: t('aiAuditEffort'),
+            onChange: next => {
+              dirtyRef.current = true
+              setRoute(previous => ({ ...previous, effort: next }))
+            },
+          }))
+          : null,
+        h('div', { className: 'dsh-vigil-card-actions', key: 'route-actions' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-vigil-button',
+            disabled: busy,
+            onClick: save,
+          }, busy ? t('aiAuditSaving') : t('aiAuditRouteSave')),
+          message ? h('span', { className: 'dsh-vigil-meta', role: 'status' }, message) : null))
     }
 
     /** Install-time OOBE: timing choice + model route + cost estimate. */
