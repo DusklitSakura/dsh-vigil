@@ -19,7 +19,7 @@
  */
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { atomicWriteJson } from './util.js'
 
@@ -225,6 +225,37 @@ export function createAuditCache(options = {}) {
         const signature = sign(payload)
         if (signature === null) return false
         return atomicWriteJson(file, { payload, sig: signature })
+      } catch {
+        return false
+      }
+    },
+
+    /**
+     * Drop cached results of the same plugin at other versions in one profile.
+     * An upgrade keeps one entry; best-effort and never throws.
+     * @param {string} profile
+     * @param {string} name
+     * @param {string} keepVersion
+     * @returns {boolean} whether any stale entry was removed
+     */
+    pruneVersions(profile, name, keepVersion) {
+      try {
+        if (!service.enabled) return false
+        const profileDir = join(dir, safeName(profile))
+        const prefix = `${safeName(name)}@`
+        const keep = `${prefix}${safeName(keepVersion)}.json`
+        let removed = false
+        for (const entry of readdirSync(profileDir, { withFileTypes: true })) {
+          if (!entry.isFile() || entry.name === keep) continue
+          if (!entry.name.startsWith(prefix) || !entry.name.endsWith('.json')) continue
+          try {
+            unlinkSync(join(profileDir, entry.name))
+            removed = true
+          } catch {
+            // a locked/removed file only leaves one stale entry behind
+          }
+        }
+        return removed
       } catch {
         return false
       }

@@ -358,3 +358,20 @@ test('ai audit route: forwards a supported UI locale and ignores unsupported tag
   const missing = await (await call({ action: 'result', name: 'demo' })).json()
   assert.equal(missing.error, 'name-version-required')
 })
+
+test('audit cache: pruning keeps only the current version of a plugin', () => {
+  const state = tempDir()
+  try {
+    const cache = createAuditCache({ dir: state, secretFile: join(state, '.secret') })
+    assert.equal(cache.write('desktop', 'demo', '1.0.0', cachePayload({ plugin: { name: 'demo', version: '1.0.0' } })), true)
+    assert.equal(cache.write('desktop', 'demo', '2.0.0', cachePayload({ plugin: { name: 'demo', version: '2.0.0' } })), true)
+    assert.equal(cache.write('desktop', 'other', '1.0.0', cachePayload({ plugin: { name: 'other', version: '1.0.0' } })), true)
+    assert.equal(cache.pruneVersions('desktop', 'demo', '2.0.0'), true)
+    assert.equal(cache.read('desktop', 'demo', '1.0.0'), null)
+    assert.ok(cache.read('desktop', 'demo', '2.0.0'))
+    assert.ok(cache.read('desktop', 'other', '1.0.0'))
+    assert.equal(cache.pruneVersions('desktop', 'demo', '2.0.0'), false)
+  } finally {
+    rmSync(state, { recursive: true, force: true })
+  }
+})

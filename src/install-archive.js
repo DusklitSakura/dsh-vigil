@@ -12,6 +12,7 @@
  * @module dsh-vigil/install-archive
  */
 
+import { readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { atomicWriteJson } from './util.js'
@@ -67,6 +68,23 @@ export function archiveRejectedInstall(input = {}) {
     }
     const file = join(stateDir, 'install-rejections', `${safeName(record.name ?? record.target)}@${safeName(record.version ?? 'unknown')}.json`)
     atomicWriteJson(file, record)
+    // Rejected upgrades of the same plugin should not pile up: keep the newest.
+    try {
+      const dir = join(stateDir, 'install-rejections')
+      const prefix = `${safeName(record.name ?? record.target)}@`
+      const keep = `${prefix}${safeName(record.version ?? 'unknown')}.json`
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isFile() || entry.name === keep) continue
+        if (!entry.name.startsWith(prefix) || !entry.name.endsWith('.json')) continue
+        try {
+          unlinkSync(join(dir, entry.name))
+        } catch {
+          // a locked file only leaves one stale entry behind
+        }
+      }
+    } catch {
+      // cleanup only
+    }
     return file
   } catch {
     return null

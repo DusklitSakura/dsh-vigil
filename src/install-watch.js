@@ -194,6 +194,12 @@ export function createInstallWatcher(options = {}) {
         ai,
         savedAt: new Date().toISOString(),
       })
+      // Keep one cache entry per plugin: drop the previous version's result.
+      try {
+        cache.pruneVersions?.(profile, name, version)
+      } catch {
+        // cleanup only
+      }
     } catch {
       // the cache is optional; a write failure only costs a re-scan next time
     }
@@ -212,6 +218,12 @@ export function createInstallWatcher(options = {}) {
    * @param {any} auditEntry
    */
   function publishAudit(auditEntry) {
+    // A newer version supersedes the previous audit row for the same plugin in
+    // the same profile; a rescan of the same version replaces it as well.
+    for (let index = audits.length - 1; index >= 0; index -= 1) {
+      const existing = audits[index]
+      if (existing?.name === auditEntry.name && existing?.profile === auditEntry.profile) audits.splice(index, 1)
+    }
     audits.push(auditEntry)
     if (audits.length > maxAudits) audits.shift()
     try {

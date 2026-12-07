@@ -42,6 +42,16 @@ test('install archive: keeps a structured static summary', () => {
     assert.deepEqual(record.static.ruleIds, ['VG-CRED-06', 'VG-CRED-08'])
     assert.equal(record.static.top[0].ruleId, 'VG-CRED-06')
     assert.equal(record.static.coverage.filesScanned, 3)
+    // A newer rejected version replaces the old archive instead of piling up.
+    const second = archiveRejectedInstall({
+      stateDir: state,
+      name: 'dsh-water-reminder',
+      version: '1.0.1',
+      target: 'D:/samples/water-reminder',
+      reason: '升级被拒绝',
+    })
+    assert.ok(second && existsSync(second))
+    assert.equal(existsSync(file), false, 'older version archive is pruned')
     assert.equal(archiveRejectedInstall({ stateDir: '' }), null)
   } finally {
     rmSync(state, { recursive: true, force: true })

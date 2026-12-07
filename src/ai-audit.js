@@ -22,7 +22,7 @@
  * @module dsh-vigil/ai-audit
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from 'node:fs'
 import { basename, extname, join, posix, relative } from 'node:path'
 import { fingerprintDirectory } from './audit/fingerprint.js'
 import { estimateCostDetail, isPeakAt, resolvePricing } from './pricing.js'
@@ -961,6 +961,33 @@ export function createAiAudit(options) {
   }
 
   /**
+   * Remove result files of the same plugin at other versions. An upgrade leaves
+   * the old version installed nowhere, so keeping its result only clutters the
+   * directory (and the settings history). Best-effort: never throws.
+   * @param {{ name: string, version: string }} plugin
+   * @param {string} dir
+   */
+  function pruneOldResults(plugin, dir) {
+    if (typeof dir !== 'string' || dir === '') return
+    try {
+      const prefix = `${safeFileName(plugin.name)}@`
+      const keep = `${prefix}${safeFileName(plugin.version)}.json`
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isFile()) continue
+        if (entry.name === keep || entry.name === 'spend.json') continue
+        if (!entry.name.startsWith(prefix) || !entry.name.endsWith('.json')) continue
+        try {
+          unlinkSync(join(dir, entry.name))
+        } catch {
+          // a locked/removed file only means one stale entry remains
+        }
+      }
+    } catch {
+      // pruning is cleanup only; never fail the audit
+    }
+  }
+
+  /**
    * Read the full persisted result of a previous run (for a detail view). The
    * feed only carries the bounded `detail`; this is the unbounded on-disk copy.
    * @param {string} pluginName
@@ -1252,7 +1279,11 @@ export function createAiAudit(options) {
           result: answer,
         }
         const file = resultPath(plugin)
-        if (file) atomicWriteJson(file, result)
+        if (file) {
+          atomicWriteJson(file, result)
+          // Upgrades keep one result per plugin: drop the previous version.
+          pruneOldResults(plugin, resultDir())
+        }
         // Successful run: accumulate the real cost (or just the count when the
         // price is unknown). A ledger IO failure is logged, never thrown.
         recordSpend(plugin.name, result.cost)

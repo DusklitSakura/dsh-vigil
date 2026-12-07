@@ -715,3 +715,29 @@ test('ai audit route: auto-run follows enabled/when and can be forced', async ()
   assert.equal(forcedBody.result.reason, undefined)
   assert.equal(runs, 1)
 })
+
+test('ai audit: upgrading a plugin prunes the previous version result file', async () => {
+  const dir = tempDir()
+  const state = tempDir()
+  try {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'upgrade-demo', version: '2.0.0' }))
+    writeFileSync(join(dir, 'index.js'), 'export const x = 1')
+    const results = join(state, 'ai-audit')
+    mkdirSync(results, { recursive: true })
+    writeFileSync(join(results, 'upgrade-demo@1.0.0.json'), '{"stale":true}\n')
+    writeFileSync(join(results, 'other-plugin@1.0.0.json'), '{"keep":true}\n')
+    const service = createAiAudit({
+      config: { aiAudit: { enabled: true, when: 'always', maxFiles: 5, maxBytes: 100000 }, locale: 'zh' },
+      paths: { stateDir: state, aiAuditDir: results },
+      getLlm: () => fakeAuditLlm(),
+      locale: 'zh',
+    })
+    await service.run({ dir })
+    assert.equal(existsSync(join(results, 'upgrade-demo@2.0.0.json')), true)
+    assert.equal(existsSync(join(results, 'upgrade-demo@1.0.0.json')), false, 'old version result is pruned')
+    assert.equal(existsSync(join(results, 'other-plugin@1.0.0.json')), true, 'other plugins are untouched')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(state, { recursive: true, force: true })
+  }
+})
